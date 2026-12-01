@@ -2,8 +2,9 @@
 
 @layer base {
   :root {
-    --font-serif: 'Cormorant Garamond', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    /* Match live montenapoleone1974.com: Figtree body + Cinzel brand/serif */
+    --font-serif: 'Cinzel', 'Trajan Pro', 'Times New Roman', Georgia, serif;
+    --font-sans: 'Figtree', 'Rubik', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 

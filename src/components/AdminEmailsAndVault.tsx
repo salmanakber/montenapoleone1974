@@ -345,6 +345,55 @@ export const ApiVaultAndOnboardingPanel: React.FC<{
     }
   };
 
+  const sandboxToggleKeys = ['VIPPS_SANDBOX', 'PAYPAL_SANDBOX', 'STRIPE_SANDBOX'] as const;
+  const isSandboxToggleKey = (key: string): key is (typeof sandboxToggleKeys)[number] =>
+    (sandboxToggleKeys as readonly string[]).includes(key);
+
+  const isSandboxEnabled = (item: ApiCredentialItem): boolean => {
+    const raw = (draftValues[item.key] ?? item.maskedValue ?? '').toLowerCase().trim();
+    if (raw === '1' || raw === 'true' || raw === 'on' || raw === 'yes' || raw === 'sandbox') return true;
+    if (raw === '0' || raw === 'false' || raw === 'off' || raw === 'no' || raw === 'live') return false;
+    // Unset defaults: Stripe test key → sandbox; others → live
+    if (item.key === 'STRIPE_SANDBOX') {
+      const stripe = credentials.find((c) => c.key === 'STRIPE_SECRET_KEY');
+      const sk = (stripe?.maskedValue || '').toLowerCase();
+      return sk.includes('sk_test') || !stripe?.configured;
+    }
+    return false;
+  };
+
+  const handleToggleSandbox = async (key: (typeof sandboxToggleKeys)[number], enabled: boolean) => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/credentials', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ credentials: { [key]: enabled ? 'true' : 'false' } }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.credentials)) setCredentials(data.credentials);
+        setDraftValues((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        setFeedback(
+          `${key.replace('_SANDBOX', '')} ${enabled ? 'sandbox' : 'live'} mode saved.`
+        );
+        onRefreshSettings();
+      } else {
+        setFeedback(data.error || 'Could not update sandbox mode.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleClearKey = async (key: ApiCredentialKey) => {
     setSaving(true);
     setFeedback(null);
@@ -426,17 +475,17 @@ export const ApiVaultAndOnboardingPanel: React.FC<{
     {
       id: 'vipps',
       title: 'Vipps MobilePay (Norway)',
-      desc: 'Verifies Vipps Access Token + enables Checkout Shipping Prefill (name, email, phone, Oslo address).',
+      desc: 'Verifies Vipps Access Token (api.vipps.no or apitest when VIPPS_SANDBOX is on) + Checkout Shipping Prefill.',
     },
     {
       id: 'paypal',
       title: 'PayPal Commerce Onboarding',
-      desc: 'Validates PayPal REST OAuth2 Client ID & Secret via api-m.paypal.com / sandbox.',
+      desc: 'Validates PayPal REST OAuth2 via live or sandbox API depending on PAYPAL_SANDBOX toggle below.',
     },
     {
       id: 'stripe',
       title: 'Stripe Connect & Cards',
-      desc: 'Verifies Stripe /v1/account onboarding capabilities (cards, charges, payouts).',
+      desc: 'Verifies Stripe /v1/account. Use STRIPE_SANDBOX + sk_test_ keys for test charges.',
     },
     {
       id: 'wix',
@@ -588,7 +637,72 @@ export const ApiVaultAndOnboardingPanel: React.FC<{
                 {GROUP_TITLES[grp]}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {items.map((item) => (
+                {items.map((item) => {
+                  if (isSandboxToggleKey(item.key)) {
+                    const on = isSandboxEnabled(item);
+                    return (
+                      <div
+                        key={item.key}
+                        className="p-3 border border-amber-200/80 bg-amber-50/40 space-y-2 md:col-span-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="font-semibold text-[#1A1A1A]">{item.label}</div>
+                            <div className="text-[10px] font-mono-tabular text-neutral-500">{item.key}</div>
+                            <p className="text-[11px] text-neutral-600 mt-1">
+                              When ON, checkout uses test/sandbox endpoints (
+                              {item.key === 'VIPPS_SANDBOX'
+                                ? 'apitest.vipps.no'
+                                : item.key === 'PAYPAL_SANDBOX'
+                                  ? 'api-m.sandbox.paypal.com'
+                                  : 'Stripe test / sk_test_'}
+                              ). Turn OFF for live production charges.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            disabled={saving}
+                            onClick={() => handleToggleSandbox(item.key, !on)}
+                            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                              on
+                                ? 'bg-amber-500 border-amber-600'
+                                : 'bg-neutral-300 border-neutral-400'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                                on ? 'translate-x-6' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 text-[10px] uppercase font-semibold ${
+                              on
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-[#4F8A47]/15 text-[#2E5D28]'
+                            }`}
+                          >
+                            {on ? 'Sandbox / Test' : 'Live Production'}
+                          </span>
+                          {item.source === 'vault' && (
+                            <button
+                              type="button"
+                              onClick={() => handleClearKey(item.key)}
+                              className="text-[10px] uppercase tracking-wider text-neutral-500 hover:text-red-600 cursor-pointer"
+                            >
+                              Reset to default
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
                   <div key={item.key} className="p-3 border border-neutral-200 bg-[#FAFAFA] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -638,7 +752,8 @@ export const ApiVaultAndOnboardingPanel: React.FC<{
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );

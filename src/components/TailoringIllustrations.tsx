@@ -111,53 +111,84 @@ export const TailoringZoneSketch: React.FC<{
         stroke="currentColor"
         strokeWidth="1.25"
       >
-        {/* Base shirt silhouette outline */}
+        {/* Dress shirt silhouette: pointed collar, placket, long sleeves + cuffs */}
         <path
-          d="M17 8 L24 11 L31 8 L38 12 L42 23 L36 25 L34 18 L34 40 Q24 42 14 40 L14 18 L12 25 L6 23 L10 12 Z"
+          d="M17.5 9.5 L20.5 6.5 L24 11 L27.5 6.5 L30.5 9.5
+             L37 12.5 L40.5 16 L39.5 29.5 L34.5 29.5 L34.5 27.5 L35.5 16.5 L33 13.5
+             L33 41.5 Q24 44.5 15 41.5
+             L15 13.5 L12.5 16.5 L13.5 27.5 L13.5 29.5 L8.5 29.5 L7.5 16 L11 12.5 Z"
           fill="#FFFFFF"
           stroke="#9CA3AF"
           strokeWidth="1.1"
+          strokeLinejoin="round"
         />
+        {/* Collar fold / stand */}
+        <path
+          d="M20.5 6.5 L24 11 L27.5 6.5"
+          stroke="#9CA3AF"
+          strokeWidth="1.05"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M18.2 10.2 L24 13.2 L29.8 10.2"
+          stroke="#CBD5E1"
+          strokeWidth="0.9"
+        />
+        {/* Center front placket */}
+        <line x1="24" y1="13.5" x2="24" y2="41.2" stroke="#9CA3AF" strokeWidth="1" />
+        <line x1="22.6" y1="13.8" x2="22.6" y2="41" stroke="#D1D5DB" strokeWidth="0.7" />
+        <line x1="25.4" y1="13.8" x2="25.4" y2="41" stroke="#D1D5DB" strokeWidth="0.7" />
+        {/* Buttons */}
+        {[17.5, 22.5, 27.5, 32.5, 37.5].map((cy) => (
+          <circle key={cy} cx="24" cy={cy} r="0.85" fill="#9CA3AF" stroke="none" />
+        ))}
+        {/* Sleeve cuffs */}
+        <rect x="7.2" y="27.8" width="6.6" height="3.2" fill="#F8FAFC" stroke="#9CA3AF" strokeWidth="0.95" />
+        <rect x="34.2" y="27.8" width="6.6" height="3.2" fill="#F8FAFC" stroke="#9CA3AF" strokeWidth="0.95" />
+        <circle cx="10.5" cy="29.4" r="0.55" fill="#9CA3AF" stroke="none" />
+        <circle cx="37.5" cy="29.4" r="0.55" fill="#9CA3AF" stroke="none" />
         {zone === 'shirt_length' && (
           <g stroke="#142B4E" strokeWidth="1.6">
-            <line x1="24" y1={12 - 2 * scale} x2="24" y2={38 + 3 * scale} />
-            <polyline points={`21.5,${13 - 2 * scale} 24,${10 - 2 * scale} 26.5,${13 - 2 * scale}`} />
-            <polyline points={`21.5,${38 + 2 * scale} 24,${41 + 2 * scale} 26.5,${38 + 2 * scale}`} />
+            <line x1="24" y1={11 - 1.5 * scale} x2="24" y2={41 + 2.5 * scale} />
+            <polyline points={`21.5,${12 - 1.5 * scale} 24,${9.5 - 1.5 * scale} 26.5,${12 - 1.5 * scale}`} />
+            <polyline points={`21.5,${40.5 + 2 * scale} 24,${43 + 2 * scale} 26.5,${40.5 + 2 * scale}`} />
           </g>
         )}
         {zone === 'sleeve_length' && (
           <g stroke="#142B4E" strokeWidth="1.6">
-            <line x1="34" y1="11" x2={39 + 2 * scale} y2={22 + 2 * scale} />
-            <circle cx="34" cy="11" r="1.4" fill="#142B4E" />
-            <polyline points={`${36.5 + scale},${21 + 2 * scale} ${39 + 2 * scale},${22 + 2 * scale} ${40 + 2 * scale},${19 + scale}`} />
+            <line x1="33.5" y1="12" x2={39 + 1.5 * scale} y2={28 + 1.5 * scale} />
+            <circle cx="33.5" cy="12" r="1.4" fill="#142B4E" />
+            <polyline
+              points={`${36.2 + scale},${26.5 + 1.5 * scale} ${39 + 1.5 * scale},${28 + 1.5 * scale} ${40.2 + 1.5 * scale},${25.5 + scale}`}
+            />
           </g>
         )}
         {zone === 'waist' && (
           <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 2 * scale} y1="29" x2={32 + 2 * scale} y2="29" />
-            <polyline points={`${18.5 - 2 * scale},26.5 ${16 - 2 * scale},29 ${18.5 - 2 * scale},31.5`} />
-            <polyline points={`${29.5 + 2 * scale},26.5 ${32 + 2 * scale},29 ${29.5 + 2 * scale},31.5`} />
+            <line x1={16 - 1.5 * scale} y1="30" x2={32 + 1.5 * scale} y2="30" />
+            <polyline points={`${18.2 - 1.5 * scale},27.5 ${16 - 1.5 * scale},30 ${18.2 - 1.5 * scale},32.5`} />
+            <polyline points={`${29.8 + 1.5 * scale},27.5 ${32 + 1.5 * scale},30 ${29.8 + 1.5 * scale},32.5`} />
           </g>
         )}
         {zone === 'chest' && (
           <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 2 * scale} y1="20" x2={32 + 2 * scale} y2="20" />
-            <polyline points={`${18.5 - 2 * scale},17.5 ${16 - 2 * scale},20 ${18.5 - 2 * scale},22.5`} />
-            <polyline points={`${29.5 + 2 * scale},17.5 ${32 + 2 * scale},20 ${29.5 + 2 * scale},22.5`} />
+            <line x1={16 - 1.5 * scale} y1="19.5" x2={32 + 1.5 * scale} y2="19.5" />
+            <polyline points={`${18.2 - 1.5 * scale},17 ${16 - 1.5 * scale},19.5 ${18.2 - 1.5 * scale},22`} />
+            <polyline points={`${29.8 + 1.5 * scale},17 ${32 + 1.5 * scale},19.5 ${29.8 + 1.5 * scale},22`} />
           </g>
         )}
         {zone === 'bottom_hem' && (
           <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 2 * scale} y1="39" x2={32 + 2 * scale} y2="39" />
-            <polyline points={`${18.5 - 2 * scale},36.5 ${16 - 2 * scale},39 ${18.5 - 2 * scale},41.5`} />
-            <polyline points={`${29.5 + 2 * scale},36.5 ${32 + 2 * scale},39 ${29.5 + 2 * scale},41.5`} />
+            <line x1={16 - 1.5 * scale} y1="41" x2={32 + 1.5 * scale} y2="41" />
+            <polyline points={`${18.2 - 1.5 * scale},38.5 ${16 - 1.5 * scale},41 ${18.2 - 1.5 * scale},43.5`} />
+            <polyline points={`${29.8 + 1.5 * scale},38.5 ${32 + 1.5 * scale},41 ${29.8 + 1.5 * scale},43.5`} />
           </g>
         )}
         {zone === 'shoulder' && (
           <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={12 - 2 * scale} y1="12" x2={36 + 2 * scale} y2="12" />
-            <circle cx={12 - 2 * scale} cy="12" r="1.4" fill="#1D63DC" />
-            <circle cx={36 + 2 * scale} cy="12" r="1.4" fill="#1D63DC" />
+            <line x1={12.5 - 1.5 * scale} y1="12.2" x2={35.5 + 1.5 * scale} y2="12.2" />
+            <circle cx={12.5 - 1.5 * scale} cy="12.2" r="1.4" fill="#1D63DC" />
+            <circle cx={35.5 + 1.5 * scale} cy="12.2" r="1.4" fill="#1D63DC" />
           </g>
         )}
       </svg>

@@ -32,9 +32,12 @@ export const API_CREDENTIAL_CATALOG: Array<{
   { key: 'VIPPS_CLIENT_SECRET', label: 'Vipps Client Secret', group: 'payments', secret: true, placeholder: 'Vipps Client Secret' },
   { key: 'VIPPS_SUBSCRIPTION_KEY', label: 'Vipps Subscription Key (Ocp-Apim)', group: 'payments', secret: true, placeholder: 'Ocp-Apim-Subscription-Key' },
   { key: 'VIPPS_MERCHANT_SERIAL_NUMBER', label: 'Vipps MSN (Merchant Serial)', group: 'payments', secret: false, placeholder: '123456' },
+  { key: 'VIPPS_SANDBOX', label: 'Vipps Sandbox Mode', group: 'payments', secret: false, placeholder: 'true or false' },
   { key: 'PAYPAL_CLIENT_ID', label: 'PayPal Client ID', group: 'payments', secret: false, placeholder: 'PayPal REST Client ID' },
   { key: 'PAYPAL_CLIENT_SECRET', label: 'PayPal Client Secret', group: 'payments', secret: true, placeholder: 'PayPal REST Secret' },
+  { key: 'PAYPAL_SANDBOX', label: 'PayPal Sandbox Mode', group: 'payments', secret: false, placeholder: 'true or false' },
   { key: 'STRIPE_SECRET_KEY', label: 'Stripe Secret Key', group: 'payments', secret: true, placeholder: 'sk_live_... or sk_test_...' },
+  { key: 'STRIPE_SANDBOX', label: 'Stripe Sandbox Mode', group: 'payments', secret: false, placeholder: 'true or false' },
   { key: 'WIX_CLIENT_ID', label: 'Wix App Client ID', group: 'commerce', secret: false, placeholder: 'Wix OAuth App ID' },
   { key: 'WIX_CLIENT_SECRET', label: 'Wix App Secret Key', group: 'commerce', secret: true, placeholder: 'Wix App Secret' },
   { key: 'WIX_SITE_ID', label: 'Wix Site ID', group: 'commerce', secret: false, placeholder: 'Wix Meta Site / Instance ID' },
@@ -94,6 +97,43 @@ export function getResolvedSecret(key: ApiCredentialKey): string {
   return typeof envVal === 'string' ? envVal.trim() : '';
 }
 
+/** Explicit Admin vault sandbox toggles for payment gateways. */
+export function isPaymentSandboxMode(provider: 'vipps' | 'paypal' | 'stripe'): boolean {
+  const flagKey =
+    provider === 'vipps'
+      ? 'VIPPS_SANDBOX'
+      : provider === 'paypal'
+        ? 'PAYPAL_SANDBOX'
+        : 'STRIPE_SANDBOX';
+  const raw = getResolvedSecret(flagKey).toLowerCase();
+  if (raw === '1' || raw === 'true' || raw === 'on' || raw === 'yes' || raw === 'sandbox') {
+    return true;
+  }
+  if (raw === '0' || raw === 'false' || raw === 'off' || raw === 'no' || raw === 'live') {
+    return false;
+  }
+  // Unset: Stripe follows key prefix; Vipps/PayPal stay live when credentials exist.
+  if (provider === 'stripe') {
+    const sk = getResolvedSecret('STRIPE_SECRET_KEY');
+    if (sk.startsWith('sk_test_')) return true;
+    if (sk.startsWith('sk_live_')) return false;
+    return true;
+  }
+  return false;
+}
+
+export function getVippsApiBaseUrl(): string {
+  return isPaymentSandboxMode('vipps')
+    ? 'https://apitest.vipps.no'
+    : 'https://api.vipps.no';
+}
+
+export function getPayPalApiBaseUrl(): string {
+  return isPaymentSandboxMode('paypal')
+    ? 'https://api-m.sandbox.paypal.com'
+    : 'https://api-m.paypal.com';
+}
+
 function maskSecretValue(val: string, secret: boolean): string {
   if (!val) return '';
   if (!secret) {
@@ -149,20 +189,26 @@ export function getGatewayConfigurationStatus(): GatewayConfigurationStatus {
     },
     stripe: {
       configured: getResolvedSecret('STRIPE_SECRET_KEY').length > 0,
-      label: 'Stripe Checkout & Cards',
+      label: isPaymentSandboxMode('stripe')
+        ? 'Stripe Checkout & Cards (sandbox)'
+        : 'Stripe Checkout & Cards',
     },
     paypal: {
       configured:
         getResolvedSecret('PAYPAL_CLIENT_ID').length > 0 &&
         getResolvedSecret('PAYPAL_CLIENT_SECRET').length > 0,
-      label: 'PayPal Express & OAuth',
+      label: isPaymentSandboxMode('paypal')
+        ? 'PayPal Express & OAuth (sandbox)'
+        : 'PayPal Express & OAuth',
     },
     vipps: {
       configured:
         getResolvedSecret('VIPPS_CLIENT_ID').length > 0 &&
         getResolvedSecret('VIPPS_CLIENT_SECRET').length > 0 &&
         getResolvedSecret('VIPPS_SUBSCRIPTION_KEY').length > 0,
-      label: 'Vipps MobilePay (Norway)',
+      label: isPaymentSandboxMode('vipps')
+        ? 'Vipps MobilePay (sandbox)'
+        : 'Vipps MobilePay (Norway)',
     },
     dhl: {
       configured:
@@ -262,43 +308,58 @@ export function initializePaymentSession(params: {
 
   if (method === 'vipps') {
     const ref = `VIPPS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const live = status.vipps.configured;
+    const configured = status.vipps.configured;
+    const sandbox = !configured || isPaymentSandboxMode('vipps');
     return {
       paymentStatus: 'pending',
       paymentReference: ref,
-      instructions: live
-        ? `Vipps payment ${ref} for ${amountLabel} is ready. Complete payment in the Vipps app, then confirm on this page.`
-        : `Sandbox Vipps reference ${ref} for ${amountLabel}. Add VIPPS_* keys in Admin API Vault for live MobilePay.`,
+      instructions: sandbox
+        ? `Sandbox Vipps reference ${ref} for ${amountLabel}. ${
+            configured
+              ? 'VIPPS_SANDBOX is on — using apitest.vipps.no.'
+              : 'Add VIPPS_* keys in Admin API Vault for live MobilePay.'
+          }`
+        : `Vipps payment ${ref} for ${amountLabel} is ready. Complete payment in the Vipps app, then confirm on this page.`,
       redirectActionRequired: true,
-      providerMode: live ? 'live' : 'sandbox',
+      providerMode: sandbox ? 'sandbox' : 'live',
     };
   }
 
   if (method === 'paypal') {
     const ref = `PP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const live = status.paypal.configured;
+    const configured = status.paypal.configured;
+    const sandbox = !configured || isPaymentSandboxMode('paypal');
     return {
       paymentStatus: 'pending',
       paymentReference: ref,
-      instructions: live
-        ? `PayPal order ${ref} for ${amountLabel}. Complete PayPal checkout, then confirm payment.`
-        : `Sandbox PayPal reference ${ref} for ${amountLabel}. Add PAYPAL_CLIENT_ID / SECRET in Admin API Vault for live capture.`,
+      instructions: sandbox
+        ? `Sandbox PayPal reference ${ref} for ${amountLabel}. ${
+            configured
+              ? 'PAYPAL_SANDBOX is on — using api-m.sandbox.paypal.com.'
+              : 'Add PAYPAL_CLIENT_ID / SECRET in Admin API Vault for live capture.'
+          }`
+        : `PayPal order ${ref} for ${amountLabel}. Complete PayPal checkout, then confirm payment.`,
       redirectActionRequired: true,
-      providerMode: live ? 'live' : 'sandbox',
+      providerMode: sandbox ? 'sandbox' : 'live',
     };
   }
 
   // Stripe
   const ref = `STRP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const live = status.stripe.configured;
+  const configured = status.stripe.configured;
+  const sandbox = !configured || isPaymentSandboxMode('stripe');
   return {
     paymentStatus: 'pending',
     paymentReference: ref,
-    instructions: live
-      ? `Stripe payment ${ref} for ${amountLabel}. Complete card payment, then confirm on this page.`
-      : `Sandbox Stripe reference ${ref} for ${amountLabel}. Add STRIPE_SECRET_KEY in Admin API Vault for live charges.`,
+    instructions: sandbox
+      ? `Sandbox Stripe reference ${ref} for ${amountLabel}. ${
+          configured
+            ? 'STRIPE_SANDBOX is on (or sk_test_ key) — test charges only.'
+            : 'Add STRIPE_SECRET_KEY in Admin API Vault for live charges.'
+        }`
+      : `Stripe payment ${ref} for ${amountLabel}. Complete card payment, then confirm on this page.`,
     redirectActionRequired: true,
-    providerMode: live ? (getResolvedSecret('STRIPE_SECRET_KEY').startsWith('sk_live_') ? 'live' : 'sandbox') : 'sandbox',
+    providerMode: sandbox ? 'sandbox' : 'live',
   };
 }
 
@@ -712,9 +773,8 @@ export async function verifyProviderOnboarding(
         message: 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in the API Vault to verify OAuth2 tokens.',
       };
     }
-    const baseUrl = clientId.startsWith('sb-') || clientId.startsWith('A')
-      ? 'https://api-m.paypal.com'
-      : 'https://api-m.sandbox.paypal.com';
+    const sandbox = isPaymentSandboxMode('paypal');
+    const baseUrl = getPayPalApiBaseUrl();
     try {
       const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
       const r = await fetch(`${baseUrl}/v1/oauth2/token`, {
@@ -731,14 +791,14 @@ export async function verifyProviderOnboarding(
           provider,
           ok: false,
           mode: 'error',
-          message: `PayPal OAuth failed (${r.status}): ${json.error_description || 'Invalid credentials'}`,
+          message: `PayPal OAuth failed (${r.status}) on ${sandbox ? 'sandbox' : 'live'}: ${json.error_description || 'Invalid credentials'}`,
         };
       }
       return {
         provider,
         ok: true,
-        mode: 'live',
-        message: 'PayPal REST OAuth2 token issued cleanly.',
+        mode: sandbox ? 'sandbox' : 'live',
+        message: `PayPal REST OAuth2 token issued cleanly (${sandbox ? 'sandbox' : 'live'}).`,
         accountInfo: json.app_id ? `App ID: ${json.app_id}` : undefined,
       };
     } catch (err) {
@@ -761,6 +821,7 @@ export async function verifyProviderOnboarding(
         message: 'Add STRIPE_SECRET_KEY in the API Vault to verify Stripe Connect / Account.',
       };
     }
+    const sandbox = isPaymentSandboxMode('stripe');
     try {
       const r = await fetch('https://api.stripe.com/v1/account', {
         headers: { Authorization: `Bearer ${secret}` },
@@ -782,8 +843,10 @@ export async function verifyProviderOnboarding(
       return {
         provider,
         ok: true,
-        mode: secret.startsWith('sk_live_') ? 'live' : 'sandbox',
-        message: `Stripe connected (${json.charges_enabled ? 'charges enabled' : 'onboarding pending'}).`,
+        mode: sandbox ? 'sandbox' : 'live',
+        message: `Stripe connected (${json.charges_enabled ? 'charges enabled' : 'onboarding pending'})${
+          sandbox ? ' · sandbox/test mode' : ' · live mode'
+        }.`,
         accountInfo: json.id ? `${json.id}${json.business_profile?.name ? ` · ${json.business_profile.name}` : ''}` : undefined,
       };
     } catch (err) {
@@ -805,11 +868,13 @@ export async function verifyProviderOnboarding(
         provider,
         ok: false,
         mode: 'not_configured',
-        message: 'Add VIPPS_CLIENT_ID, VIPPS_CLIENT_SECRET, and VIPPS_SUBSCRIPTION_KEY for live Vipps token handshake.',
+        message: 'Add VIPPS_CLIENT_ID, VIPPS_CLIENT_SECRET, and VIPPS_SUBSCRIPTION_KEY for Vipps token handshake.',
       };
     }
+    const sandbox = isPaymentSandboxMode('vipps');
+    const baseUrl = getVippsApiBaseUrl();
     try {
-      const r = await fetch('https://api.vipps.no/accesstoken/get', {
+      const r = await fetch(`${baseUrl}/accesstoken/get`, {
         method: 'POST',
         headers: {
           client_id: cid,
@@ -823,14 +888,14 @@ export async function verifyProviderOnboarding(
           provider,
           ok: false,
           mode: 'error',
-          message: `Vipps MobilePay auth returned HTTP ${r.status}.`,
+          message: `Vipps MobilePay auth returned HTTP ${r.status} (${sandbox ? 'apitest' : 'api'}.vipps.no).`,
         };
       }
       return {
         provider,
         ok: true,
-        mode: 'live',
-        message: 'Vipps MobilePay access token & shipping profile scope verified.',
+        mode: sandbox ? 'sandbox' : 'live',
+        message: `Vipps MobilePay access token verified (${sandbox ? 'sandbox / apitest' : 'live'}).`,
         accountInfo: `MSN ${getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || 'Configured'}`,
       };
     } catch (err) {
@@ -1065,6 +1130,37 @@ export async function fetchVippsExpressShippingProfile(phoneInput?: string): Pro
 }> {
   const vippsConfigured = getGatewayConfigurationStatus().vipps.configured;
   const cleanPhone = (phoneInput || '').trim();
+  const vippsSandbox = isPaymentSandboxMode('vipps');
+
+  // Explicit sandbox toggle → always return demo address profile for testing.
+  if (vippsSandbox || !vippsConfigured) {
+    const demo: VippsAddressProfile = {
+      customerName: 'Ingrid Haugen',
+      customerEmail: 'ingrid.haugen@nordic-atelier.no',
+      customerPhone: cleanPhone || '+47 912 34 567',
+      name: 'Ingrid Haugen',
+      email: 'ingrid.haugen@nordic-atelier.no',
+      phone: cleanPhone || '+47 912 34 567',
+      shippingAddress: 'Bygdøy Allé 42B',
+      shippingCity: 'Oslo',
+      shippingPostalCode: '0265',
+      shippingCountry: 'Norway',
+      billingAddress: 'Bygdøy Allé 42B',
+      billingCity: 'Oslo',
+      billingPostalCode: '0265',
+      billingCountry: 'Norway',
+      billingSameAsShipping: true,
+      addressSource: 'vipps',
+    };
+    return {
+      mode: 'sandbox',
+      profile: demo,
+      useManualAddress: false,
+      detail: vippsSandbox
+        ? 'Vipps sandbox mode is ON — demo Oslo shipping profile loaded for testing.'
+        : 'Sandbox Vipps address demo loaded. Configure VIPPS_* keys in Admin API Vault for live checkout; otherwise use the manual address form.',
+    };
+  }
 
   // Vipps only exposes shipping/billing after checkout login — never invent addresses.
   // Prefer last Vipps order for this phone; otherwise fall back to the manual form.
@@ -1147,30 +1243,12 @@ export async function fetchVippsExpressShippingProfile(phoneInput?: string): Pro
     }
   }
 
-  const demo: VippsAddressProfile = {
-    customerName: 'Ingrid Haugen',
-    customerEmail: 'ingrid.haugen@nordic-atelier.no',
-    customerPhone: cleanPhone || '+47 912 34 567',
-    name: 'Ingrid Haugen',
-    email: 'ingrid.haugen@nordic-atelier.no',
-    phone: cleanPhone || '+47 912 34 567',
-    shippingAddress: 'Bygdøy Allé 42B',
-    shippingCity: 'Oslo',
-    shippingPostalCode: '0265',
-    shippingCountry: 'Norway',
-    billingAddress: 'Bygdøy Allé 42B',
-    billingCity: 'Oslo',
-    billingPostalCode: '0265',
-    billingCountry: 'Norway',
-    billingSameAsShipping: true,
-    addressSource: 'vipps',
-  };
   return {
     mode: 'sandbox',
-    profile: demo,
-    useManualAddress: false,
+    profile: null,
+    useManualAddress: true,
     detail:
-      'Sandbox Vipps address demo loaded. Configure VIPPS_* keys in Admin API Vault for live checkout; otherwise use the manual address form.',
+      'Could not verify Vipps credentials. Enter shipping manually, or enable VIPPS_SANDBOX in Admin API Vault.',
   };
 }
 
