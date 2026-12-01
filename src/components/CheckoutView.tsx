@@ -51,6 +51,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onRefreshStorefront,
   onOrderCompleted,
 }) => {
+  // Region.enabled_payments is already filtered to vault-configured gateways on bootstrap.
   const availableMethods = getAvailablePaymentMethods(region);
 
   const [customerName, setCustomerName] = useState('');
@@ -68,8 +69,6 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [billingCity, setBillingCity] = useState('');
   const [billingPostalCode, setBillingPostalCode] = useState('');
   const [billingCountry, setBillingCountry] = useState(region.name);
-  const [vippsPrefillLoading, setVippsPrefillLoading] = useState(false);
-  const [vippsPrefillMsg, setVippsPrefillMsg] = useState<string | null>(null);
   const [isB2B, setIsB2B] = useState(forceB2B);
   const [companyName, setCompanyName] = useState('');
   const [orgNumber, setOrgNumber] = useState('');
@@ -85,12 +84,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
 
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('dhl_economy');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(availableMethods[0] || 'stripe');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>(availableMethods[0] || '');
 
   const [dhlQuotes, setDhlQuotes] = useState<DhlQuote[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmingPay, setConfirmingPay] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [returnNotice, setReturnNotice] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<{
     order: OrderRecord;
     instructions?: string;
@@ -106,63 +105,85 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   }, [initialDiscountCode]);
 
   useEffect(() => {
-    if (!availableMethods.includes(paymentMethod)) {
-      setPaymentMethod(availableMethods[0] || 'stripe');
+    if (!paymentMethod || !availableMethods.includes(paymentMethod)) {
+      setPaymentMethod(availableMethods[0] || '');
     }
     setShippingCountry(region.name);
     setBillingCountry(region.name);
   }, [region.code, region.name, availableMethods, paymentMethod]);
 
-  const handleVippsShippingPrefill = async () => {
-    setVippsPrefillLoading(true);
-    setVippsPrefillMsg(null);
-    try {
-      const res = await fetch('/api/payments/vipps/checkout-prefill', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: customerPhone || '' }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setVippsPrefillMsg(data.error || 'Could not load Vipps profile.');
-        return;
-      }
-      if (availableMethods.includes('vipps')) setPaymentMethod('vipps');
+  // After Vipps / Stripe / PayPal redirect, restore receipt from return query.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const orderNumber = params.get('orderNumber');
+    const email = params.get('email');
+    const paymentReturn = params.get('payment_return');
+    const cancelled = params.get('cancelled') === '1';
+    const paid = params.get('paid');
+    if (!paymentReturn || !orderNumber) return;
 
-      if (data.profile) {
-        setCustomerName(data.profile.customerName || customerName);
-        setCustomerEmail(data.profile.customerEmail || customerEmail);
-        setCustomerPhone(data.profile.customerPhone || customerPhone);
-        setShippingAddress(data.profile.shippingAddress || '');
-        setShippingCity(data.profile.shippingCity || '');
-        setShippingPostalCode(data.profile.shippingPostalCode || '');
-        setShippingCountry(data.profile.shippingCountry || region.name);
-        const same = data.profile.billingSameAsShipping !== false;
-        setBillingSameAsShipping(same);
-        if (!same) {
-          setBillingAddress(data.profile.billingAddress || data.profile.shippingAddress || '');
-          setBillingCity(data.profile.billingCity || data.profile.shippingCity || '');
-          setBillingPostalCode(data.profile.billingPostalCode || data.profile.shippingPostalCode || '');
-          setBillingCountry(data.profile.billingCountry || data.profile.shippingCountry || region.name);
-        }
-        setVippsPrefillMsg(
-          data.detail ||
-            `Shipping & billing prefilled via Vipps (${data.mode === 'live' ? 'Live' : 'Sandbox'}).`
-        );
-      } else {
-        // Live Vipps connected but no stored address — keep / show manual form
-        setBillingSameAsShipping(true);
-        setVippsPrefillMsg(
-          data.detail ||
-            'Vipps is ready. Please enter your delivery address manually — billing defaults to the same address.'
-        );
-      }
-    } catch {
-      setVippsPrefillMsg('Network error loading Vipps profile. Please enter your address manually.');
-    } finally {
-      setVippsPrefillLoading(false);
+    if (cancelled) {
+      setReturnNotice('Payment was cancelled at the gateway. Your order is still pending — choose a payment method and try again, or contact support with your order number.');
+      setErrorMsg(`Payment cancelled for ${orderNumber}.`);
+      return;
     }
-  };
+
+    let active = true;
+    (async () => {
+      try {
+        const provider = ['vipps', 'stripe', 'paypal'].includes(paymentReturn)
+          ? paymentReturn
+          : null;
+        if (provider && paid !== '1') {
+          await fetch(`/api/payments/${provider}/confirm`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderNumber }),
+          });
+        }
+        const lookupQs = new URLSearchParams({
+          orderNumber,
+          email: email || customerEmail || '',
+        });
+        const res = await fetch(`/api/orders/lookup?${lookupQs.toString()}`);
+        const data = await res.json();
+        if (!active) return;
+        if (res.ok && data.order) {
+          setCompletedOrder({
+            order: data.order,
+            instructions: undefined,
+            redirectActionRequired: false,
+            providerMode: 'live',
+          });
+          setReturnNotice(
+            data.order.payment_status === 'paid'
+              ? 'Payment confirmed. Thank you.'
+              : 'Returned from payment gateway. If the status is still pending, wait a moment or contact support.'
+          );
+          onClearCart();
+          onRefreshStorefront();
+        } else {
+          setErrorMsg(data.error || 'Could not load order after payment return.');
+        }
+      } catch {
+        if (active) setErrorMsg('Could not verify payment return.');
+      } finally {
+        // Clean query so refresh does not re-trigger.
+        try {
+          const url = new URL(window.location.href);
+          url.search = '';
+          window.history.replaceState({}, '', url.pathname);
+        } catch {
+          // ignore
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totals = calculateCheckoutTotals({
     items,
@@ -280,6 +301,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       setErrorMsg(copy.checkout.b2bCompanyRequired);
       return;
     }
+    if (!paymentMethod || !availableMethods.includes(paymentMethod)) {
+      setErrorMsg('Select a configured payment method to continue.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/checkout/orders', {
@@ -325,11 +350,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         setErrorMsg(data.error || 'Could not place order.');
         return;
       }
+
+      const redirectUrl = typeof data.payment?.redirectUrl === 'string' ? data.payment.redirectUrl : '';
+      if (redirectUrl) {
+        onOrderCompleted?.(appliedDiscount || undefined);
+        // Keep cart until return in case user cancels; still clear promo claim.
+        window.location.href = redirectUrl;
+        return;
+      }
+
       setCompletedOrder({
         order: data.order,
         instructions: data.payment?.instructions,
-        redirectActionRequired: Boolean(data.payment?.redirectActionRequired),
-        providerMode: data.payment?.providerMode || 'sandbox',
+        redirectActionRequired: false,
+        providerMode: data.payment?.providerMode || 'live',
       });
       onOrderCompleted?.(appliedDiscount || undefined);
       onClearCart();
@@ -338,28 +372,6 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       setErrorMsg('Network error placing order.');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleCompleteSandboxPayment = async () => {
-    if (!completedOrder) return;
-    setConfirmingPay(true);
-    try {
-      const res = await fetch(`/api/payments/${completedOrder.order.payment_method}/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderNumber: completedOrder.order.order_number }),
-      });
-      const data = await res.json();
-      if (res.ok && data.order) {
-        setCompletedOrder({
-          ...completedOrder,
-          order: data.order,
-          redirectActionRequired: false,
-        });
-      }
-    } finally {
-      setConfirmingPay(false);
     }
   };
 
@@ -402,27 +414,16 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           )}
 
-          {order.payment_status === 'pending' && completedOrder.redirectActionRequired && (
-            <div className="p-5 bg-[#142B4E]/5 border border-[#142B4E]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
-                  Authorize {order.payment_method.toUpperCase()} Payment ({completedOrder.providerMode})
-                </div>
-                <p className="text-xs text-neutral-600 mt-1">
-                  Ref <span className="font-mono-tabular">{order.payment_reference}</span> · Total{' '}
-                  <span className="font-mono-tabular font-semibold">
-                    {formatRegionalPrice(order.total, order.region_code)}
-                  </span>
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={confirmingPay}
-                onClick={handleCompleteSandboxPayment}
-                className="px-5 py-2.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-wider font-medium cursor-pointer shrink-0"
-              >
-                {confirmingPay ? 'Verifying...' : `Confirm ${order.payment_method.toUpperCase()} Payment`}
-              </button>
+          {order.payment_status === 'pending' && (
+            <div className="p-5 bg-amber-50 border border-amber-200 text-xs text-amber-950">
+              Payment is still pending with {order.payment_method.toUpperCase()}. If you already paid in
+              the app/browser, refresh this page in a moment — we only mark orders paid after the gateway
+              confirms.
+            </div>
+          )}
+          {returnNotice && (
+            <div className="p-3 bg-[#F4F8F4] border border-[#4F8A47]/40 text-xs text-[#2E5D28]">
+              {returnNotice}
             </div>
           )}
 
@@ -569,22 +570,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
                 1. {copy.checkout.shippingDetails}
               </h2>
-              {availableMethods.includes('vipps') && (
-                <button
-                  type="button"
-                  disabled={vippsPrefillLoading}
-                  onClick={handleVippsShippingPrefill}
-                  data-testid="vipps-prefill-btn"
-                  className="px-3 py-1.5 bg-[#FF5B24] hover:bg-[#e44e1a] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>{vippsPrefillLoading ? 'Loading Vipps...' : 'Auto-Fill Shipping from Vipps'}</span>
-                </button>
-              )}
             </div>
-            {vippsPrefillMsg && (
-              <div className="p-2.5 bg-[#FF5B24]/10 border border-[#FF5B24]/30 text-[11px] text-[#1A1A1A]">
-                {vippsPrefillMsg}
+            <p className="text-[11px] text-neutral-500">
+              Enter shipping &amp; billing here. Choosing Vipps / Stripe / PayPal opens that gateway to
+              confirm payment, then returns you to your order receipt.
+            </p>
+            {returnNotice && !completedOrder && (
+              <div className="p-2.5 bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                {returnNotice}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -891,64 +884,78 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
               3. {copy.checkout.paymentMethod}
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {availableMethods.map((method) => {
-                const selected = paymentMethod === method;
-                const labelMap: Record<PaymentMethod, { title: string; sub: string; icon: React.ReactNode }> = {
-                  vipps: {
-                    title: 'Vipps MobilePay',
-                    sub: 'Instant Norwegian NOK payment',
-                    icon: <Smartphone className="w-4 h-4 text-[#FF5B24]" />,
-                  },
-                  stripe: {
-                    title: 'Card (Stripe)',
-                    sub: 'Visa, Mastercard, Apple Pay',
-                    icon: <CreditCard className="w-4 h-4 text-[#142B4E]" />,
-                  },
-                  paypal: {
-                    title: 'PayPal',
-                    sub: 'PayPal Wallet or Express',
-                    icon: <CreditCard className="w-4 h-4 text-[#003087]" />,
-                  },
-                  bank_transfer: {
-                    title: 'Local Bank Transfer',
-                    sub: `${region.bank_name} · ${region.bank_reference_prefix}/KID`,
-                    icon: <Landmark className="w-4 h-4 text-neutral-700" />,
-                  },
-                };
-                const meta = labelMap[method];
+            {availableMethods.length === 0 ? (
+              <div className="p-4 border border-amber-200 bg-amber-50 text-xs text-amber-950">
+                No payment methods are available for this region. Configure Vipps, Stripe, or PayPal in
+                Admin → API Vault, or enable Local Bank Transfer with complete bank details.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {availableMethods.map((method) => {
+                  const selected = paymentMethod === method;
+                  const labelMap: Record<PaymentMethod, { title: string; sub: string; icon: React.ReactNode }> = {
+                    vipps: {
+                      title: 'Vipps MobilePay',
+                      sub: 'Opens Vipps to confirm payment, then returns here',
+                      icon: <Smartphone className="w-4 h-4 text-[#FF5B24]" />,
+                    },
+                    stripe: {
+                      title: 'Card (Stripe)',
+                      sub: 'Secure Stripe Checkout — Visa, Mastercard, Apple Pay',
+                      icon: <CreditCard className="w-4 h-4 text-[#142B4E]" />,
+                    },
+                    paypal: {
+                      title: 'PayPal',
+                      sub: 'Opens PayPal to approve, then returns here',
+                      icon: <CreditCard className="w-4 h-4 text-[#003087]" />,
+                    },
+                    bank_transfer: {
+                      title: 'Local Bank Transfer',
+                      sub: `${region.bank_name} · ${region.bank_reference_prefix}/KID`,
+                      icon: <Landmark className="w-4 h-4 text-neutral-700" />,
+                    },
+                  };
+                  const meta = labelMap[method];
 
-                return (
-                  <label
-                    key={method}
-                    className={`p-4 border flex items-start gap-3 cursor-pointer transition-colors ${
-                      selected
-                        ? 'border-[#142B4E] bg-[#142B4E]/[0.03]'
-                        : 'border-black/15 hover:border-black/35'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      checked={selected}
-                      onChange={() => setPaymentMethod(method)}
-                      className="mt-1 accent-[#142B4E]"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-medium">
-                        {meta.icon}
-                        <span>{meta.title}</span>
+                  return (
+                    <label
+                      key={method}
+                      className={`p-4 border flex items-start gap-3 cursor-pointer transition-colors ${
+                        selected
+                          ? 'border-[#142B4E] bg-[#142B4E]/[0.03]'
+                          : 'border-black/15 hover:border-black/35'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        checked={selected}
+                        onChange={() => setPaymentMethod(method)}
+                        className="mt-1 accent-[#142B4E]"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 text-xs font-medium">
+                          {meta.icon}
+                          <span>{meta.title}</span>
+                        </div>
+                        <div className="text-[11px] text-neutral-500 mt-1">{meta.sub}</div>
                       </div>
-                      <div className="text-[11px] text-neutral-500 mt-1">{meta.sub}</div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
 
             {paymentMethod === 'bank_transfer' && (
               <div className="p-3.5 bg-[#F7F7F7] border border-black/10 text-[11px] text-neutral-600">
-                Order is reserved immediately. Full {region.bank_name} IBAN & reference code will be generated on the confirmation receipt.
+                Order is reserved immediately. Full {region.bank_name} IBAN &amp; reference code will be
+                shown on the confirmation receipt.
+              </div>
+            )}
+            {paymentMethod === 'vipps' && (
+              <div className="p-3.5 bg-[#FF5B24]/10 border border-[#FF5B24]/30 text-[11px] text-neutral-700">
+                After you place the order you will be sent to Vipps to approve payment. Shipping &amp;
+                billing stay as entered above; Vipps confirms the charge and returns you to the receipt.
               </div>
             )}
           </section>
@@ -1104,10 +1111,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.16em] font-medium transition-colors cursor-pointer"
+              disabled={submitting || availableMethods.length === 0 || !paymentMethod}
+              className="w-full py-3.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.16em] font-medium transition-colors cursor-pointer disabled:opacity-50"
             >
-              {submitting ? 'Processing...' : copy.checkout.placeOrder}
+              {submitting
+                ? paymentMethod === 'vipps' || paymentMethod === 'stripe' || paymentMethod === 'paypal'
+                  ? 'Redirecting to payment...'
+                  : 'Processing...'
+                : paymentMethod === 'vipps'
+                  ? 'Place order & pay with Vipps'
+                  : paymentMethod === 'stripe'
+                    ? 'Place order & pay with card'
+                    : paymentMethod === 'paypal'
+                      ? 'Place order & pay with PayPal'
+                      : copy.checkout.placeOrder}
             </button>
           </div>
         </aside>

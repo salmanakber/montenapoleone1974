@@ -493,11 +493,40 @@ export function calculateCheckoutTotals(params: {
   };
 }
 
-export function getAvailablePaymentMethods(region: Pick<RegionConfig, 'code' | 'enabled_payments'>): PaymentMethod[] {
+export type PaymentGatewayFlags = {
+  stripe?: boolean;
+  paypal?: boolean;
+  vipps?: boolean;
+};
+
+/** Checkout methods: region-enabled ∩ vault-configured. Bank only with real bank details. */
+export function getAvailablePaymentMethods(
+  region: Pick<
+    RegionConfig,
+    'code' | 'enabled_payments' | 'bank_name' | 'bank_iban' | 'bank_account_display'
+  >,
+  gateways?: PaymentGatewayFlags
+): PaymentMethod[] {
   const allowed = new Set<PaymentMethod>(region.enabled_payments);
   if (region.code !== 'no') {
     allowed.delete('vipps');
   }
+
+  if (gateways) {
+    if (!gateways.stripe) allowed.delete('stripe');
+    if (!gateways.paypal) allowed.delete('paypal');
+    if (!gateways.vipps) allowed.delete('vipps');
+  }
+
+  if (allowed.has('bank_transfer')) {
+    const hasBankDetails =
+      Boolean(region.bank_name?.trim()) &&
+      (Boolean(region.bank_iban?.trim()) || Boolean(region.bank_account_display?.trim()));
+    if (!hasBankDetails) {
+      allowed.delete('bank_transfer');
+    }
+  }
+
   return Array.from(allowed);
 }
 

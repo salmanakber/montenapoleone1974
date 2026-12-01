@@ -4198,11 +4198,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                     <div>
                       <div className="text-[11px] text-neutral-500 mb-1.5">Enabled Payment Gateways</div>
+                      <p className="text-[10px] text-neutral-500 mb-2">
+                        Checkout only shows a method when it is enabled here AND configured in API Vault
+                        (Vipps / Stripe / PayPal). Bank transfer also needs bank name + IBAN/account filled
+                        above.
+                      </p>
                       <div className="flex flex-wrap gap-3">
                         {(['vipps', 'stripe', 'paypal', 'bank_transfer'] as PaymentMethod[])
                           .filter((m) => m !== 'vipps' || reg.code === 'no')
                           .map((method) => {
                             const enabled = reg.enabled_payments.includes(method);
+                            const vaultOk =
+                              method === 'bank_transfer'
+                                ? Boolean(reg.bank_name?.trim()) &&
+                                  (Boolean(reg.bank_iban?.trim()) ||
+                                    Boolean(reg.bank_account_display?.trim()))
+                                : Boolean(gateways[method]?.configured);
                             return (
                               <label key={method} className="inline-flex items-center gap-1.5 cursor-pointer">
                                 <input
@@ -4221,6 +4232,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   className="accent-[#142B4E]"
                                 />
                                 <span className="uppercase">{method.replace('_', ' ')}</span>
+                                <span
+                                  className={`text-[9px] uppercase px-1.5 py-0.5 ${
+                                    vaultOk
+                                      ? 'bg-[#4F8A47]/15 text-[#2E5D28]'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {vaultOk ? 'ready' : 'not configured'}
+                                </span>
                               </label>
                             );
                           })}

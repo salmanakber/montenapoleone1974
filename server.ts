@@ -47,6 +47,7 @@ import {
   getCredentialsMaskedStatus,
   getDhlQuotesForRegion,
   getGatewayConfigurationStatus,
+  finalizeProviderPayment,
   getResolvedSecret,
   initializePaymentSession,
   resolveVisitorGeo,
@@ -1128,9 +1129,21 @@ app.get('/api/storefront/bootstrap', (req, res) => {
     >
   ).map(hydrateHeroSlide);
 
+  const gatewayStatus = getGatewayConfigurationStatus();
+  const paymentGateways = {
+    stripe: gatewayStatus.stripe.configured,
+    paypal: gatewayStatus.paypal.configured,
+    vipps: gatewayStatus.vipps.configured,
+  };
+  const regionsForCheckout = regions.map((r) => ({
+    ...r,
+    enabled_payments: getAvailablePaymentMethods(r, paymentGateways),
+  }));
+
   res.json({
     activeRegion: regionCode,
-    regions,
+    regions: regionsForCheckout,
+    paymentGateways,
     categories,
     menuItems,
     heroSlides,
@@ -1484,12 +1497,21 @@ app.post('/api/checkout/orders', async (req, res) => {
   const shippingMethod: ShippingMethod =
     body.shippingMethod === 'dhl_express' ? 'dhl_express' : 'dhl_economy';
 
-  const allowedMethods = getAvailablePaymentMethods(region);
+  const gatewayStatus = getGatewayConfigurationStatus();
+  const allowedMethods = getAvailablePaymentMethods(region, {
+    stripe: gatewayStatus.stripe.configured,
+    paypal: gatewayStatus.paypal.configured,
+    vipps: gatewayStatus.vipps.configured,
+  });
   const requestedPayment = String(body.paymentMethod || '') as PaymentMethod;
   if (!allowedMethods.includes(requestedPayment)) {
-    res.status(400).json({ error: `Payment method "${requestedPayment}" is not enabled for ${region.name}.` });
+    res.status(400).json({
+      error: `Payment method "${requestedPayment}" is not available. Only configured gateways are shown at checkout.`,
+    });
     return;
   }
+
+  const requestOrigin = resolveRequestOrigin(req);
 
   const transaction = db.transaction(() => {
     const seqRow = db.prepare('SELECT COALESCE(MAX(id), 0) + 1001 AS nextNum FROM orders').get() as {
@@ -1640,13 +1662,6 @@ app.post('/api/checkout/orders', async (req, res) => {
       isFirstOrder: firstOrder,
     });
 
-    const payInit = initializePaymentSession({
-      method: requestedPayment,
-      orderNumber,
-      region,
-      total: totals.total,
-    });
-
     const insertRes = db
       .prepare(
         `INSERT INTO orders (
@@ -1687,8 +1702,8 @@ app.post('/api/checkout/orders', async (req, res) => {
         totals.vatAmount,
         totals.total,
         requestedPayment,
-        payInit.paymentStatus,
-        payInit.paymentReference,
+        'pending',
+        null,
         shippingMethod,
         null,
         'pending_label',
@@ -1700,13 +1715,48 @@ app.post('/api/checkout/orders', async (req, res) => {
     return {
       orderId: Number(insertRes.lastInsertRowid),
       orderNumber,
-      payInit,
       totals,
+      customerPhone,
+      customerEmail,
+      customerName,
     };
   });
 
   try {
     const result = transaction();
+
+    let payInit: Awaited<ReturnType<typeof initializePaymentSession>>;
+    try {
+      payInit = await initializePaymentSession({
+        method: requestedPayment,
+        orderNumber: result.orderNumber,
+        region,
+        total: result.totals.total,
+        origin: requestOrigin,
+        customerPhone: result.customerPhone,
+        customerEmail: result.customerEmail,
+        customerName: result.customerName,
+      });
+    } catch (payErr) {
+      db.prepare(
+        `UPDATE orders SET payment_status = 'pending', order_status = 'cancelled', notes = COALESCE(notes,'') || ? WHERE order_number = ?`
+      ).run(
+        `\n[payment_init_failed] ${payErr instanceof Error ? payErr.message : 'Payment init failed'}`,
+        result.orderNumber
+      );
+      res.status(502).json({
+        error:
+          payErr instanceof Error
+            ? payErr.message
+            : 'Could not start payment with the selected gateway. Check API Vault credentials.',
+      });
+      return;
+    }
+
+    db.prepare(
+      `UPDATE orders SET payment_status = ?, payment_reference = ? WHERE order_number = ?`
+    ).run(payInit.paymentStatus, payInit.paymentReference, result.orderNumber);
+
     const orderRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(result.orderId) as Record<
       string,
       unknown
@@ -1719,7 +1769,7 @@ app.post('/api/checkout/orders', async (req, res) => {
       items: JSON.parse(String(orderRow.items_json)),
     };
 
-    const origin = resolveRequestOrigin(req);
+    const origin = requestOrigin;
     const reviewLinks = createOrGetReviewInvitesForOrder({
       orderNumber: result.orderNumber,
       regionCode,
@@ -1729,43 +1779,49 @@ app.post('/api/checkout/orders', async (req, res) => {
       origin,
     });
 
-    const emailLog = await dispatchLocalizedOrderEmail({
-      type: 'order_confirmation',
-      order: hydratedOrder as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
-      region,
-    }).catch(() => null);
+    // Only confirm by email once money is settled (bank awaiting transfer counts as placed).
+    // Vipps/Stripe/PayPal emails fire after provider return verifies payment.
+    let emailStatus: string = 'deferred';
+    if (payInit.paymentStatus === 'awaiting_transfer' || payInit.paymentStatus === 'paid') {
+      const emailLog = await dispatchLocalizedOrderEmail({
+        type: 'order_confirmation',
+        order: hydratedOrder as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
+        region,
+      }).catch(() => null);
+      emailStatus = emailLog?.status || 'logged';
 
-    await dispatchLocalizedOrderEmail({
-      type: 'review_request',
-      order: hydratedOrder as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
-      region,
-      reviewLinks,
-    }).catch(() => null);
+      await dispatchLocalizedOrderEmail({
+        type: 'review_request',
+        order: hydratedOrder as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
+        region,
+        reviewLinks,
+      }).catch(() => null);
 
-    const cartSessionId = String(body.cartSessionId || '').trim();
-    if (cartSessionId || customerEmail) {
-      try {
-        if (cartSessionId) {
+      const cartSessionId = String(body.cartSessionId || '').trim();
+      if (cartSessionId || customerEmail) {
+        try {
+          if (cartSessionId) {
+            db.prepare(
+              `UPDATE abandoned_carts
+               SET status = 'recovered', recovered_at = datetime('now'), item_count = 0, items_json = '[]', updated_at = datetime('now')
+               WHERE session_id = ?`
+            ).run(cartSessionId);
+          }
           db.prepare(
             `UPDATE abandoned_carts
              SET status = 'recovered', recovered_at = datetime('now'), item_count = 0, items_json = '[]', updated_at = datetime('now')
-             WHERE session_id = ?`
-          ).run(cartSessionId);
+             WHERE LOWER(email) = LOWER(?) AND status = 'active'`
+          ).run(customerEmail);
+        } catch {
+          // ignore recovery bookkeeping failures
         }
-        db.prepare(
-          `UPDATE abandoned_carts
-           SET status = 'recovered', recovered_at = datetime('now'), item_count = 0, items_json = '[]', updated_at = datetime('now')
-           WHERE LOWER(email) = LOWER(?) AND status = 'active'`
-        ).run(customerEmail);
-      } catch {
-        // ignore recovery bookkeeping failures
       }
     }
 
     res.status(201).json({
       order: hydratedOrder,
-      payment: result.payInit,
-      emailStatus: emailLog?.status || 'logged',
+      payment: payInit,
+      emailStatus,
       reviewInvites: reviewLinks,
     });
   } catch (err) {
@@ -1773,38 +1829,143 @@ app.post('/api/checkout/orders', async (req, res) => {
   }
 });
 
-app.post('/api/payments/:provider/confirm', (req, res) => {
-  const orderNumber = String(req.body?.orderNumber || '').trim();
-  const provider = String(req.params.provider || '').trim();
+/** Provider return URL — verifies Vipps/Stripe/PayPal then redirects back to storefront receipt. */
+app.get('/api/payments/:provider/return', async (req, res) => {
+  const provider = String(req.params.provider || '').trim() as 'vipps' | 'stripe' | 'paypal';
+  const orderNumber = String(req.query.orderNumber || '').trim();
+  const cancelled = String(req.query.cancelled || '') === '1';
+  const sessionId = String(req.query.session_id || '').trim();
+  const origin = resolveRequestOrigin(req);
+
+  if (!['vipps', 'stripe', 'paypal'].includes(provider) || !orderNumber) {
+    res.redirect(`${origin}/?payment_return=error`);
+    return;
+  }
 
   const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber) as
-    | Record<string, unknown>
+    | { region_code: string; customer_email: string; payment_method: string }
     | undefined;
   if (!order) {
-    res.status(404).json({ error: 'Order not found' });
+    res.redirect(`${origin}/?payment_return=missing`);
     return;
   }
 
-  if (order.payment_method !== provider) {
-    res.status(400).json({ error: 'Payment provider mismatch' });
-    return;
-  }
-
-  db.prepare(
-    `UPDATE orders SET payment_status = 'paid', order_status = 'processing' WHERE order_number = ?`
-  ).run(orderNumber);
-
-  const updated = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber) as Record<
-    string,
-    unknown
-  >;
-  res.json({
-    order: {
-      ...updated,
-      is_b2b: Boolean(updated.is_b2b),
-      items: JSON.parse(String(updated.items_json)),
-    },
+  const regionPath = `/${order.region_code}`;
+  const receiptQs = new URLSearchParams({
+    payment_return: provider,
+    orderNumber,
+    email: order.customer_email,
   });
+
+  if (cancelled) {
+    receiptQs.set('cancelled', '1');
+    res.redirect(`${origin}${regionPath}/checkout?${receiptQs.toString()}`);
+    return;
+  }
+
+  try {
+    const result = await finalizeProviderPayment({
+      provider,
+      orderNumber,
+      sessionId: sessionId || undefined,
+    });
+    receiptQs.set('paid', result.paid ? '1' : '0');
+    if (!result.ok) receiptQs.set('error', result.message.slice(0, 120));
+
+    if (result.paid) {
+      const paidRow = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber) as
+        | Record<string, unknown>
+        | undefined;
+      const regionCfg = getRegionByCode(parseRegion(order.region_code));
+      if (paidRow && regionCfg) {
+        const hydrated = {
+          ...paidRow,
+          is_b2b: Boolean(paidRow.is_b2b),
+          billing_same_as_shipping:
+            paidRow.billing_same_as_shipping === undefined
+              ? true
+              : Boolean(paidRow.billing_same_as_shipping),
+          items: JSON.parse(String(paidRow.items_json)),
+        };
+        await dispatchLocalizedOrderEmail({
+          type: 'order_confirmation',
+          order: hydrated as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
+          region: regionCfg,
+        }).catch(() => null);
+        const reviewLinks = createOrGetReviewInvitesForOrder({
+          orderNumber,
+          regionCode: parseRegion(order.region_code),
+          customerEmail: order.customer_email,
+          customerName: String(paidRow.customer_name || ''),
+          items: hydrated.items,
+          origin,
+        });
+        await dispatchLocalizedOrderEmail({
+          type: 'review_request',
+          order: hydrated as unknown as Parameters<typeof dispatchLocalizedOrderEmail>[0]['order'],
+          region: regionCfg,
+          reviewLinks,
+        }).catch(() => null);
+      }
+    }
+  } catch (err) {
+    receiptQs.set('paid', '0');
+    receiptQs.set(
+      'error',
+      (err instanceof Error ? err.message : 'Payment verification failed').slice(0, 120)
+    );
+  }
+
+  res.redirect(`${origin}${regionPath}/checkout?${receiptQs.toString()}`);
+});
+
+/** Explicit status poll used by checkout receipt after return. */
+app.post('/api/payments/:provider/confirm', async (req, res) => {
+  const orderNumber = String(req.body?.orderNumber || '').trim();
+  const provider = String(req.params.provider || '').trim() as 'vipps' | 'stripe' | 'paypal';
+  const sessionId = String(req.body?.sessionId || '').trim();
+
+  if (!['vipps', 'stripe', 'paypal'].includes(provider)) {
+    res.status(400).json({ error: 'Unsupported payment provider' });
+    return;
+  }
+  if (!orderNumber) {
+    res.status(400).json({ error: 'orderNumber required' });
+    return;
+  }
+
+  try {
+    const result = await finalizeProviderPayment({
+      provider,
+      orderNumber,
+      sessionId: sessionId || undefined,
+    });
+    const updated = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber) as
+      | Record<string, unknown>
+      | undefined;
+    if (!updated) {
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    res.json({
+      ok: result.ok,
+      paid: result.paid,
+      message: result.message,
+      order: {
+        ...updated,
+        is_b2b: Boolean(updated.is_b2b),
+        billing_same_as_shipping:
+          updated.billing_same_as_shipping === undefined
+            ? true
+            : Boolean(updated.billing_same_as_shipping),
+        items: JSON.parse(String(updated.items_json)),
+      },
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Payment verification failed',
+    });
+  }
 });
 
 app.get('/api/orders/lookup', (req, res) => {

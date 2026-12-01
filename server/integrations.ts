@@ -282,85 +282,448 @@ export interface PaymentInitResult {
   paymentReference: string;
   instructions?: string;
   redirectActionRequired: boolean;
+  /** Provider-hosted checkout URL — browser must navigate here (Vipps / Stripe / PayPal). */
+  redirectUrl?: string | null;
   providerMode: 'live' | 'sandbox';
 }
 
-export function initializePaymentSession(params: {
+function toMinorUnits(amount: number): number {
+  return Math.round(Number(amount) * 100);
+}
+
+function sanitizePaymentReference(orderNumber: string): string {
+  return orderNumber.replace(/[^a-zA-Z0-9-]/g, '-').slice(0, 64);
+}
+
+function normalizeVippsPhone(phone: string): string | undefined {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return undefined;
+  if (digits.startsWith('47') && digits.length >= 10) return digits;
+  if (digits.length === 8) return `47${digits}`;
+  return digits;
+}
+
+async function getVippsAccessToken(): Promise<string> {
+  const cid = getResolvedSecret('VIPPS_CLIENT_ID');
+  const csec = getResolvedSecret('VIPPS_CLIENT_SECRET');
+  const subKey = getResolvedSecret('VIPPS_SUBSCRIPTION_KEY');
+  const msn = getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000';
+  const r = await fetch(`${getVippsApiBaseUrl()}/accesstoken/get`, {
+    method: 'POST',
+    headers: {
+      client_id: cid,
+      client_secret: csec,
+      'Ocp-Apim-Subscription-Key': subKey,
+      'Merchant-Serial-Number': msn,
+    },
+  });
+  const json = (await r.json().catch(() => ({}))) as { access_token?: string; error?: string };
+  if (!r.ok || !json.access_token) {
+    throw new Error(json.error || `Vipps access token failed (HTTP ${r.status})`);
+  }
+  return json.access_token;
+}
+
+async function getPayPalAccessToken(): Promise<string> {
+  const clientId = getResolvedSecret('PAYPAL_CLIENT_ID');
+  const clientSecret = getResolvedSecret('PAYPAL_CLIENT_SECRET');
+  const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+  const r = await fetch(`${getPayPalApiBaseUrl()}/v1/oauth2/token`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+  });
+  const json = (await r.json().catch(() => ({}))) as {
+    access_token?: string;
+    error_description?: string;
+  };
+  if (!r.ok || !json.access_token) {
+    throw new Error(json.error_description || `PayPal OAuth failed (HTTP ${r.status})`);
+  }
+  return json.access_token;
+}
+
+/** Creates a real Vipps / Stripe / PayPal session (or bank KID). Never mock-confirms. */
+export async function initializePaymentSession(params: {
   method: PaymentMethod;
   orderNumber: string;
   region: RegionConfig;
   total: number;
-}): PaymentInitResult {
-  const { method, orderNumber, region, total } = params;
+  origin: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerName?: string;
+}): Promise<PaymentInitResult> {
+  const { method, orderNumber, region, total, origin } = params;
   const status = getGatewayConfigurationStatus();
   const amountLabel = `${total.toFixed(2)} ${region.currency_code}`;
+  const baseOrigin = origin.replace(/\/+$/, '');
+  const returnBase = `${baseOrigin}/api/payments/${method}/return`;
+  const successReturn = `${returnBase}?orderNumber=${encodeURIComponent(orderNumber)}`;
+  const cancelReturn = `${returnBase}?orderNumber=${encodeURIComponent(orderNumber)}&cancelled=1`;
 
   if (method === 'bank_transfer') {
+    if (!region.bank_name?.trim()) {
+      throw new Error('Local bank transfer is not configured for this region.');
+    }
+    const hasBank =
+      Boolean(region.bank_iban?.trim()) || Boolean(region.bank_account_display?.trim());
+    if (!hasBank) {
+      throw new Error('Local bank transfer is enabled but bank account details are missing.');
+    }
     const kidRef = generateBankReference(region.bank_reference_prefix, orderNumber);
     return {
       paymentStatus: 'awaiting_transfer',
       paymentReference: kidRef,
       instructions: `${region.bank_name} · Account: ${region.bank_account_display} · IBAN: ${region.bank_iban} · BIC: ${region.bank_bic} · Reference / KID: ${kidRef}`,
       redirectActionRequired: false,
+      redirectUrl: null,
       providerMode: 'live',
     };
   }
 
   if (method === 'vipps') {
-    const ref = `VIPPS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const configured = status.vipps.configured;
-    const sandbox = !configured || isPaymentSandboxMode('vipps');
+    if (!status.vipps.configured) {
+      throw new Error('Vipps is not configured. Add VIPPS_* keys in Admin API Vault.');
+    }
+    const sandbox = isPaymentSandboxMode('vipps');
+    const token = await getVippsAccessToken();
+    const reference = sanitizePaymentReference(orderNumber);
+    const phone = normalizeVippsPhone(params.customerPhone || '');
+    const body: Record<string, unknown> = {
+      amount: { currency: region.currency_code, value: toMinorUnits(total) },
+      paymentMethod: { type: 'WALLET' },
+      reference,
+      userFlow: 'WEB_REDIRECT',
+      returnUrl: successReturn,
+      paymentDescription: `Monte Napoleone ${orderNumber}`,
+    };
+    if (phone) {
+      body.customer = { phoneNumber: phone };
+    }
+    const r = await fetch(`${getVippsApiBaseUrl()}/epayment/v1/payments`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
+        'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+        'Idempotency-Key': `${reference}-${Date.now()}`,
+        'Content-Type': 'application/json',
+        'Vipps-System-Name': 'montenapoleone1974',
+        'Vipps-System-Version': '1.0.0',
+        'Vipps-System-Plugin-Name': 'montenapoleone-web',
+        'Vipps-System-Plugin-Version': '1.0.0',
+      },
+      body: JSON.stringify(body),
+    });
+    const json = (await r.json().catch(() => ({}))) as {
+      redirectUrl?: string;
+      reference?: string;
+      detail?: string;
+      title?: string;
+      extraDetails?: Array<{ name?: string; reason?: string }>;
+    };
+    if (!r.ok || !json.redirectUrl) {
+      const detail =
+        json.detail ||
+        json.title ||
+        json.extraDetails?.map((d) => d.reason || d.name).filter(Boolean).join('; ') ||
+        `Vipps create payment failed (HTTP ${r.status})`;
+      throw new Error(detail);
+    }
     return {
       paymentStatus: 'pending',
-      paymentReference: ref,
-      instructions: sandbox
-        ? `Sandbox Vipps reference ${ref} for ${amountLabel}. ${
-            configured
-              ? 'VIPPS_SANDBOX is on — using apitest.vipps.no.'
-              : 'Add VIPPS_* keys in Admin API Vault for live MobilePay.'
-          }`
-        : `Vipps payment ${ref} for ${amountLabel} is ready. Complete payment in the Vipps app, then confirm on this page.`,
+      paymentReference: json.reference || reference,
+      instructions: `Complete payment in Vipps for ${amountLabel}. You will return here after authorizing.`,
       redirectActionRequired: true,
+      redirectUrl: json.redirectUrl,
       providerMode: sandbox ? 'sandbox' : 'live',
     };
   }
 
   if (method === 'paypal') {
-    const ref = `PP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const configured = status.paypal.configured;
-    const sandbox = !configured || isPaymentSandboxMode('paypal');
+    if (!status.paypal.configured) {
+      throw new Error('PayPal is not configured. Add PAYPAL_CLIENT_ID / SECRET in Admin API Vault.');
+    }
+    const sandbox = isPaymentSandboxMode('paypal');
+    const token = await getPayPalAccessToken();
+    const r = await fetch(`${getPayPalApiBaseUrl()}/v2/checkout/orders`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        intent: 'CAPTURE',
+        purchase_units: [
+          {
+            reference_id: sanitizePaymentReference(orderNumber),
+            custom_id: orderNumber,
+            description: `Monte Napoleone ${orderNumber}`,
+            amount: {
+              currency_code: region.currency_code,
+              value: total.toFixed(2),
+            },
+          },
+        ],
+        application_context: {
+          brand_name: 'Monte Napoleone 1974',
+          landing_page: 'LOGIN',
+          user_action: 'PAY_NOW',
+          return_url: successReturn,
+          cancel_url: cancelReturn,
+        },
+      }),
+    });
+    const json = (await r.json().catch(() => ({}))) as {
+      id?: string;
+      links?: Array<{ rel?: string; href?: string }>;
+      message?: string;
+      details?: Array<{ description?: string }>;
+    };
+    const approveUrl = json.links?.find((l) => l.rel === 'approve')?.href;
+    if (!r.ok || !json.id || !approveUrl) {
+      throw new Error(
+        json.details?.[0]?.description || json.message || `PayPal create order failed (HTTP ${r.status})`
+      );
+    }
     return {
       paymentStatus: 'pending',
-      paymentReference: ref,
-      instructions: sandbox
-        ? `Sandbox PayPal reference ${ref} for ${amountLabel}. ${
-            configured
-              ? 'PAYPAL_SANDBOX is on — using api-m.sandbox.paypal.com.'
-              : 'Add PAYPAL_CLIENT_ID / SECRET in Admin API Vault for live capture.'
-          }`
-        : `PayPal order ${ref} for ${amountLabel}. Complete PayPal checkout, then confirm payment.`,
+      paymentReference: json.id,
+      instructions: `Complete PayPal checkout for ${amountLabel}.`,
       redirectActionRequired: true,
+      redirectUrl: approveUrl,
       providerMode: sandbox ? 'sandbox' : 'live',
     };
   }
 
-  // Stripe
-  const ref = `STRP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const configured = status.stripe.configured;
-  const sandbox = !configured || isPaymentSandboxMode('stripe');
+  // Stripe Checkout Session
+  if (!status.stripe.configured) {
+    throw new Error('Stripe is not configured. Add STRIPE_SECRET_KEY in Admin API Vault.');
+  }
+  const sandbox = isPaymentSandboxMode('stripe');
+  const secret = getResolvedSecret('STRIPE_SECRET_KEY');
+  const paramsBody = new URLSearchParams();
+  paramsBody.set('mode', 'payment');
+  paramsBody.set('success_url', `${successReturn}&session_id={CHECKOUT_SESSION_ID}`);
+  paramsBody.set('cancel_url', cancelReturn);
+  paramsBody.set('client_reference_id', orderNumber);
+  paramsBody.set('metadata[order_number]', orderNumber);
+  if (params.customerEmail) paramsBody.set('customer_email', params.customerEmail);
+  paramsBody.set('line_items[0][quantity]', '1');
+  paramsBody.set('line_items[0][price_data][currency]', region.currency_code.toLowerCase());
+  paramsBody.set('line_items[0][price_data][unit_amount]', String(toMinorUnits(total)));
+  paramsBody.set(
+    'line_items[0][price_data][product_data][name]',
+    `Monte Napoleone order ${orderNumber}`
+  );
+  const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: paramsBody.toString(),
+  });
+  const json = (await r.json().catch(() => ({}))) as {
+    id?: string;
+    url?: string;
+    error?: { message?: string };
+  };
+  if (!r.ok || !json.url || !json.id) {
+    throw new Error(json.error?.message || `Stripe Checkout Session failed (HTTP ${r.status})`);
+  }
   return {
     paymentStatus: 'pending',
-    paymentReference: ref,
-    instructions: sandbox
-      ? `Sandbox Stripe reference ${ref} for ${amountLabel}. ${
-          configured
-            ? 'STRIPE_SANDBOX is on (or sk_test_ key) — test charges only.'
-            : 'Add STRIPE_SECRET_KEY in Admin API Vault for live charges.'
-        }`
-      : `Stripe payment ${ref} for ${amountLabel}. Complete card payment, then confirm on this page.`,
+    paymentReference: json.id,
+    instructions: `Complete card payment for ${amountLabel} on Stripe Checkout.`,
     redirectActionRequired: true,
+    redirectUrl: json.url,
     providerMode: sandbox ? 'sandbox' : 'live',
   };
+}
+
+export async function finalizeProviderPayment(params: {
+  provider: 'vipps' | 'stripe' | 'paypal';
+  orderNumber: string;
+  sessionId?: string;
+}): Promise<{ ok: boolean; paid: boolean; message: string; paymentReference?: string }> {
+  const { provider, orderNumber, sessionId } = params;
+  const order = db.prepare('SELECT * FROM orders WHERE order_number = ?').get(orderNumber) as
+    | {
+        payment_method: string;
+        payment_status: string;
+        payment_reference: string | null;
+        total: number;
+        currency_code: string;
+      }
+    | undefined;
+  if (!order) {
+    return { ok: false, paid: false, message: 'Order not found' };
+  }
+  if (order.payment_method !== provider) {
+    return { ok: false, paid: false, message: 'Payment provider mismatch' };
+  }
+  if (order.payment_status === 'paid') {
+    return {
+      ok: true,
+      paid: true,
+      message: 'Already paid',
+      paymentReference: order.payment_reference || undefined,
+    };
+  }
+
+  if (provider === 'vipps') {
+    const token = await getVippsAccessToken();
+    const reference = sanitizePaymentReference(order.payment_reference || orderNumber);
+    const r = await fetch(
+      `${getVippsApiBaseUrl()}/epayment/v1/payments/${encodeURIComponent(reference)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
+          'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+        },
+      }
+    );
+    const json = (await r.json().catch(() => ({}))) as {
+      state?: string;
+      aggregate?: string;
+      reference?: string;
+    };
+    if (!r.ok) {
+      return { ok: false, paid: false, message: `Vipps status check failed (HTTP ${r.status})` };
+    }
+    const state = String(json.state || json.aggregate || '').toUpperCase();
+    const paid = state === 'AUTHORIZED' || state === 'CAPTURED' || state.includes('AUTHORIZ');
+    if (paid) {
+      // Capture if only authorized
+      if (state === 'AUTHORIZED') {
+        await fetch(
+          `${getVippsApiBaseUrl()}/epayment/v1/payments/${encodeURIComponent(reference)}/capture`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
+              'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+              'Idempotency-Key': `cap-${reference}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              modificationAmount: {
+                currency: order.currency_code,
+                value: toMinorUnits(Number(order.total)),
+              },
+            }),
+          }
+        ).catch(() => null);
+      }
+      db.prepare(
+        `UPDATE orders SET payment_status = 'paid', order_status = 'processing' WHERE order_number = ?`
+      ).run(orderNumber);
+      return { ok: true, paid: true, message: 'Vipps payment confirmed', paymentReference: reference };
+    }
+    return { ok: true, paid: false, message: `Vipps payment state: ${state || 'unknown'}` };
+  }
+
+  if (provider === 'stripe') {
+    const secret = getResolvedSecret('STRIPE_SECRET_KEY');
+    const sid = sessionId || order.payment_reference || '';
+    if (!sid) {
+      return { ok: false, paid: false, message: 'Missing Stripe session id' };
+    }
+    const r = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sid)}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    const json = (await r.json().catch(() => ({}))) as {
+      payment_status?: string;
+      status?: string;
+      id?: string;
+      error?: { message?: string };
+    };
+    if (!r.ok) {
+      return {
+        ok: false,
+        paid: false,
+        message: json.error?.message || `Stripe session check failed (HTTP ${r.status})`,
+      };
+    }
+    const paid = json.payment_status === 'paid';
+    if (paid) {
+      db.prepare(
+        `UPDATE orders SET payment_status = 'paid', order_status = 'processing', payment_reference = ? WHERE order_number = ?`
+      ).run(json.id || sid, orderNumber);
+      return { ok: true, paid: true, message: 'Stripe payment confirmed', paymentReference: json.id || sid };
+    }
+    return {
+      ok: true,
+      paid: false,
+      message: `Stripe status: ${json.payment_status || json.status || 'unpaid'}`,
+    };
+  }
+
+  // PayPal capture
+  const token = await getPayPalAccessToken();
+  const paypalOrderId = order.payment_reference || '';
+  if (!paypalOrderId) {
+    return { ok: false, paid: false, message: 'Missing PayPal order id' };
+  }
+  const cap = await fetch(
+    `${getPayPalApiBaseUrl()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  const capJson = (await cap.json().catch(() => ({}))) as {
+    status?: string;
+    id?: string;
+    message?: string;
+  };
+  // If already captured, GET status
+  if (!cap.ok) {
+    const getR = await fetch(
+      `${getPayPalApiBaseUrl()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const getJson = (await getR.json().catch(() => ({}))) as { status?: string; id?: string };
+    if (getJson.status === 'COMPLETED') {
+      db.prepare(
+        `UPDATE orders SET payment_status = 'paid', order_status = 'processing' WHERE order_number = ?`
+      ).run(orderNumber);
+      return {
+        ok: true,
+        paid: true,
+        message: 'PayPal payment already completed',
+        paymentReference: getJson.id || paypalOrderId,
+      };
+    }
+    return {
+      ok: false,
+      paid: false,
+      message: capJson.message || `PayPal capture failed (HTTP ${cap.status})`,
+    };
+  }
+  const paid = capJson.status === 'COMPLETED';
+  if (paid) {
+    db.prepare(
+      `UPDATE orders SET payment_status = 'paid', order_status = 'processing' WHERE order_number = ?`
+    ).run(orderNumber);
+    return {
+      ok: true,
+      paid: true,
+      message: 'PayPal payment captured',
+      paymentReference: capJson.id || paypalOrderId,
+    };
+  }
+  return { ok: true, paid: false, message: `PayPal status: ${capJson.status || 'unknown'}` };
 }
 
 export function createDhlWaybillNumber(regionCode: string): string {
@@ -1130,39 +1493,18 @@ export async function fetchVippsExpressShippingProfile(phoneInput?: string): Pro
 }> {
   const vippsConfigured = getGatewayConfigurationStatus().vipps.configured;
   const cleanPhone = (phoneInput || '').trim();
-  const vippsSandbox = isPaymentSandboxMode('vipps');
 
-  // Explicit sandbox toggle → always return demo address profile for testing.
-  if (vippsSandbox || !vippsConfigured) {
-    const demo: VippsAddressProfile = {
-      customerName: 'Ingrid Haugen',
-      customerEmail: 'ingrid.haugen@nordic-atelier.no',
-      customerPhone: cleanPhone || '+47 912 34 567',
-      name: 'Ingrid Haugen',
-      email: 'ingrid.haugen@nordic-atelier.no',
-      phone: cleanPhone || '+47 912 34 567',
-      shippingAddress: 'Bygdøy Allé 42B',
-      shippingCity: 'Oslo',
-      shippingPostalCode: '0265',
-      shippingCountry: 'Norway',
-      billingAddress: 'Bygdøy Allé 42B',
-      billingCity: 'Oslo',
-      billingPostalCode: '0265',
-      billingCountry: 'Norway',
-      billingSameAsShipping: true,
-      addressSource: 'vipps',
-    };
+  // No mock/demo profiles. Shipping is collected on our checkout form; Vipps confirms payment via redirect.
+  if (!vippsConfigured) {
     return {
       mode: 'sandbox',
-      profile: demo,
-      useManualAddress: false,
-      detail: vippsSandbox
-        ? 'Vipps sandbox mode is ON — demo Oslo shipping profile loaded for testing.'
-        : 'Sandbox Vipps address demo loaded. Configure VIPPS_* keys in Admin API Vault for live checkout; otherwise use the manual address form.',
+      profile: null,
+      useManualAddress: true,
+      detail:
+        'Vipps is not configured. Add VIPPS_* keys in Admin API Vault. Checkout will hide Vipps until configured.',
     };
   }
 
-  // Vipps only exposes shipping/billing after checkout login — never invent addresses.
   // Prefer last Vipps order for this phone; otherwise fall back to the manual form.
   if (vippsConfigured) {
     const check = await verifyProviderOnboarding('vipps');
