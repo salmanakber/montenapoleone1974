@@ -1703,7 +1703,8 @@ app.post('/api/checkout/orders', async (req, res) => {
         totals.total,
         requestedPayment,
         'pending',
-        null,
+        // Column is NOT NULL — real Vipps/Stripe/PayPal ref is written after gateway session create.
+        `PENDING-${orderNumber}`,
         shippingMethod,
         null,
         'pending_label',
