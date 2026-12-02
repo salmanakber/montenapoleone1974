@@ -2039,17 +2039,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="relative w-full max-w-md bg-white border border-black/10 shadow-2xl p-5 sm:p-6"
+              className="relative w-full max-w-2xl bg-white border border-black/10 shadow-2xl p-4 sm:p-5"
             >
-              <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
                   <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
                     {copy.pdp.measurementDiagramTitle}
                   </div>
-                  <div className="text-sm font-semibold text-[#142B4E] mt-0.5">
+                  <div className="text-sm font-semibold text-[#2E75B6] mt-0.5">
                     {diagramZone.label}
                   </div>
-                  <div className="text-[11px] font-mono-tabular text-neutral-600 mt-1">
+                  <div
+                    className="text-[11px] text-neutral-600 mt-1"
+                    style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                  >
                     {fit} · {size} · {diagramZone.cm} cm
                   </div>
                 </div>
