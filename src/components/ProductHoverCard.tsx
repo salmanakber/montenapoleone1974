@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Star } from 'lucide-react';
 import type { Product, RegionCode } from '../types.ts';
+import { TRANSLATIONS } from '../i18n/translations.ts';
 import { evaluateStockState, formatRegionalPrice } from '../utils/commerce.ts';
 import {
   resolveFilledGalleryMedia,
@@ -28,6 +29,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
   onOpenProduct,
   onToggleWishlist,
 }) => {
+  const catalogCopy = TRANSLATIONS[regionCode].catalog;
   const filled = resolveFilledGalleryMedia(product);
   const listing = resolveListingImage(product);
   const images =
@@ -118,7 +120,9 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
             }`}
           >
             <Star className="w-3 h-3" />
-            {product.performance_badge === 'star_seller' ? 'Star seller' : 'Top seller'}
+            {product.performance_badge === 'star_seller'
+              ? catalogCopy.starSeller
+              : catalogCopy.topSeller}
           </span>
         )}
 
@@ -201,12 +205,16 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
             </button>
           </h2>
           {!hidePrice && (
-            <div className="mt-0.5 flex items-center gap-2 font-mono-tabular" data-testid={`card-price-${product.sku}`}>
-              <span className="text-sm font-semibold text-[#142B4E]">
+            <div
+              className="mt-0.5 flex items-center gap-2"
+              data-testid={`card-price-${product.sku}`}
+              style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+            >
+              <span className="text-[15px] font-light text-[#77a464]">
                 {formatRegionalPrice(product.price, regionCode)}
               </span>
               {product.compare_at_price && (
-                <span className="text-xs line-through text-neutral-400">
+                <span className="text-xs font-light line-through text-neutral-400">
                   {formatRegionalPrice(product.compare_at_price, regionCode)}
                 </span>
               )}

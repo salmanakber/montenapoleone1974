@@ -952,29 +952,41 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-between border-y border-black/10 py-2.5 md:py-3">
-            <div>
+          <div className="flex items-center justify-between border-y border-black/10 py-2.5 md:py-3 gap-3">
+            <div className="min-w-0">
               <div className="flex items-baseline gap-2.5">
-                <span className="text-2xl font-mono-tabular font-semibold text-[#142B4E]" data-testid="pdp-live-price">
+                {/* Match live montenapoleone1974.com PDP: Figtree 20px / weight 300 / #77a464 */}
+                <span
+                  className="text-[20px] sm:text-[20px] font-light text-[#77a464] leading-none"
+                  style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                  data-testid="pdp-live-price"
+                >
                   {formatRegionalPrice(finalDisplayPrice, region.code)}
                 </span>
                 {product.compare_at_price && tailoringSurcharge === 0 && variantInfo.price === product.price && (
-                  <span className="text-sm font-mono-tabular line-through text-neutral-400">
+                  <span
+                    className="text-sm font-light line-through text-neutral-400"
+                    style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                  >
                     {formatRegionalPrice(product.compare_at_price, region.code)}
                   </span>
                 )}
               </div>
               {tailoringSurcharge > 0 && (
-                <div className="text-[11px] font-mono-tabular text-[#5E7461] font-medium mt-0.5">
+                <div
+                  className="text-[11px] text-[#5E7461] font-medium mt-1"
+                  style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                >
                   Includes +{formatRegionalPrice(tailoringSurcharge, region.code)} bespoke tailoring
                 </div>
               )}
             </div>
 
             <span
-              className={`px-2.5 py-1 text-[11px] uppercase tracking-wider font-medium text-white rounded-sm ${
-                stockState === 'out_of_stock' ? 'bg-neutral-600' : 'bg-[#6AA84F]'
+              className={`px-2.5 py-2 text-[12px] sm:text-[14px] uppercase tracking-wide font-light text-white shrink-0 ${
+                stockState === 'out_of_stock' ? 'bg-neutral-600' : 'bg-[#77a464]'
               }`}
+              style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
             >
               {stockState === 'out_of_stock'
                 ? copy.pdp.outOfStock
@@ -1291,8 +1303,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           <div className="flex items-center gap-3 min-w-0">
                             <TailoringZoneSketch
                               zone={zone.key}
-                              sizeLabel={`${fit} · ${size}`}
+                              fit={fit}
+                              sizeLabel={size}
                               cmValue={adjustedCm}
+                              variant="thumb"
                               onActivate={() =>
                                 setDiagramZone({
                                   key: zone.key,
@@ -2048,10 +2062,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="flex justify-center py-2 bg-[#F7F7F7] border border-black/5">
+              <div className="flex justify-center py-2 bg-white border border-black/5">
                 <TailoringZoneSketch
                   zone={diagramZone.key}
-                  sizeLabel={`${fit} · ${size}`}
+                  fit={fit}
+                  sizeLabel={size}
                   cmValue={diagramZone.cm}
                   variant="diagram"
                 />

@@ -37,10 +37,392 @@ const ZONE_BASE_CM: Record<TailoringZoneKey, number> = {
   shoulder: 46,
 };
 
+const ACCENT_BLUE = '#2E75B6';
+const ACCENT_SLIM = '#5B2C91';
+
+type FitKind = 'slim' | 'contemporary' | 'modern';
+
+function normalizeFit(fit?: string): FitKind {
+  const s = (fit || '').toLowerCase();
+  if (s.includes('slim')) return 'slim';
+  if (s.includes('contemporary')) return 'contemporary';
+  return 'modern';
+}
+
+/** Match JPG headers: SLIMFIT / CONTEMPORARY / MODERN + size. */
+function fitHeaderLabel(fit?: string): string {
+  const kind = normalizeFit(fit);
+  if (kind === 'slim') return 'SLIMFIT';
+  if (kind === 'contemporary') return 'CONTEMPORARY';
+  if ((fit || '').toLowerCase().includes('regular')) return 'REGULAR';
+  return 'MODERN';
+}
+
+function formatSizeToken(sizeLabel?: string): string {
+  const raw = (sizeLabel || '').trim();
+  if (!raw) return '';
+  // "M / 40", "M/40", "40", "XL/44"
+  const m = raw.match(/([A-Z]{1,3})\s*[/·-]?\s*(\d{2})/i);
+  if (m) return `${m[1].toUpperCase()}/${m[2]}`;
+  const digits = raw.match(/(\d{2})/);
+  return digits ? digits[1] : raw.toUpperCase();
+}
+
+function waistInset(fit: FitKind): number {
+  if (fit === 'slim') return 14;
+  if (fit === 'contemporary') return 9;
+  return 5;
+}
+
+function ArrowHead({
+  x,
+  y,
+  angleDeg,
+  color,
+  size = 7,
+}: {
+  x: number;
+  y: number;
+  angleDeg: number;
+  color: string;
+  size?: number;
+}) {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const p1 = { x: x - size * cos + size * 0.45 * sin, y: y - size * sin - size * 0.45 * cos };
+  const p2 = { x: x - size * cos - size * 0.45 * sin, y: y - size * sin + size * 0.45 * cos };
+  return <polygon points={`${x},${y} ${p1.x},${p1.y} ${p2.x},${p2.y}`} fill={color} stroke="none" />;
+}
+
+/** Technical flat matching Downloads/Size JPG diagrams (front or back). */
+function MeasurementShirtSvg({
+  zone,
+  fit,
+  sizeLabel,
+  cmValue,
+  compact,
+}: {
+  zone: TailoringZoneKey;
+  fit?: string;
+  sizeLabel?: string;
+  cmValue?: number;
+  compact?: boolean;
+}) {
+  const fitKind = normalizeFit(fit);
+  const accent = fitKind === 'slim' && (zone === 'chest' || zone === 'waist' || zone === 'bottom_hem')
+    ? ACCENT_SLIM
+    : ACCENT_BLUE;
+  const inset = waistInset(fitKind);
+  const showBack = zone === 'shirt_length' || zone === 'sleeve_length' || zone === 'shoulder';
+  const header = `${fitHeaderLabel(fit)} ${formatSizeToken(sizeLabel)}`.trim();
+
+  // Body geometry (viewBox 0 0 640 420) — landscape like source JPGs
+  const cx = 300;
+  const topY = 58;
+  const hemY = 340;
+  const chestY = 150;
+  const waistY = 230;
+  const shoulderY = 95;
+  const shoulderW = 88;
+  const chestW = 92;
+  const hemW = 96;
+  const waistW = chestW - inset;
+
+  const Lsh = cx - shoulderW;
+  const Rsh = cx + shoulderW;
+  const Lch = cx - chestW;
+  const Rch = cx + chestW;
+  const Lw = cx - waistW;
+  const Rw = cx + waistW;
+  const Lh = cx - hemW;
+  const Rh = cx + hemW;
+
+  // Sleeve tips
+  const sleeveLY = 210;
+  const sleeveRY = 210;
+  const cuffL = { x: 78, y: sleeveLY };
+  const cuffR = { x: 522, y: sleeveRY };
+
+  const bodyPath = showBack
+    ? [
+        // Back silhouette with collar band
+        `M ${cx - 22} ${topY + 8}`,
+        `L ${cx - 10} ${topY}`,
+        `L ${cx + 10} ${topY}`,
+        `L ${cx + 22} ${topY + 8}`,
+        `L ${Rsh} ${shoulderY}`,
+        `L ${cuffR.x + 18} ${cuffR.y - 14}`,
+        `L ${cuffR.x + 22} ${cuffR.y + 18}`,
+        `L ${cuffR.x - 8} ${cuffR.y + 22}`,
+        `L ${Rch + 8} ${chestY + 18}`,
+        `L ${Rw} ${waistY}`,
+        `L ${Rh} ${hemY}`,
+        `Q ${cx} ${hemY + 18} ${Lh} ${hemY}`,
+        `L ${Lw} ${waistY}`,
+        `L ${Lch - 8} ${chestY + 18}`,
+        `L ${cuffL.x + 8} ${cuffL.y + 22}`,
+        `L ${cuffL.x - 22} ${cuffL.y + 18}`,
+        `L ${cuffL.x - 18} ${cuffL.y - 14}`,
+        `L ${Lsh} ${shoulderY}`,
+        'Z',
+      ].join(' ')
+    : [
+        // Front silhouette with pointed collar
+        `M ${cx - 28} ${topY + 18}`,
+        `L ${cx - 34} ${topY + 2}`,
+        `L ${cx - 8} ${topY + 28}`,
+        `L ${cx} ${topY + 18}`,
+        `L ${cx + 8} ${topY + 28}`,
+        `L ${cx + 34} ${topY + 2}`,
+        `L ${cx + 28} ${topY + 18}`,
+        `L ${Rsh} ${shoulderY}`,
+        `L ${cuffR.x + 18} ${cuffR.y - 14}`,
+        `L ${cuffR.x + 22} ${cuffR.y + 18}`,
+        `L ${cuffR.x - 8} ${cuffR.y + 22}`,
+        `L ${Rch + 8} ${chestY + 18}`,
+        `L ${Rw} ${waistY}`,
+        `L ${Rh} ${hemY}`,
+        `Q ${cx} ${hemY + 18} ${Lh} ${hemY}`,
+        `L ${Lw} ${waistY}`,
+        `L ${Lch - 8} ${chestY + 18}`,
+        `L ${cuffL.x + 8} ${cuffL.y + 22}`,
+        `L ${cuffL.x - 22} ${cuffL.y + 18}`,
+        `L ${cuffL.x - 18} ${cuffL.y - 14}`,
+        `L ${Lsh} ${shoulderY}`,
+        'Z',
+      ].join(' ');
+
+  const halfDisplay =
+    zone === 'chest' || zone === 'waist' || zone === 'bottom_hem'
+      ? Math.round(((cmValue ?? 0) / 2) * 10) / 10
+      : cmValue;
+
+  const calloutLines = ((): string[] => {
+    const cm = halfDisplay ?? '';
+    switch (zone) {
+      case 'shirt_length':
+        return [`Back Length ${cm} cm`];
+      case 'sleeve_length':
+        return ['Sleeve Length', `${cm} cm`];
+      case 'waist':
+        return ['HALF WAIST', `WIDTH ${cm} cm`];
+      case 'chest':
+        return [`HALF CHEST WIDTH ${cm} cm`];
+      case 'bottom_hem':
+        return ['HALF BOTTOM', `WIDTH ${cm} cm`];
+      case 'shoulder':
+        return [`Back Shoulder Width (Yoke) ${cm} cm`];
+      default:
+        return [`${cm} cm`];
+    }
+  })();
+
+  // Measurement geometry
+  let measure: React.ReactNode = null;
+  if (zone === 'shirt_length') {
+    const x1 = cx;
+    const y1 = topY + 12;
+    const y2 = hemY + 4;
+    measure = (
+      <g>
+        <line x1={x1} y1={y1} x2={x1} y2={y2} stroke={accent} strokeWidth="2.4" />
+        <ArrowHead x={x1} y={y1} angleDeg={-90} color={accent} />
+        <ArrowHead x={x1} y={y2} angleDeg={90} color={accent} />
+        <line
+          x1={x1}
+          y1={(y1 + y2) / 2}
+          x2={470}
+          y2={310}
+          stroke={accent}
+          strokeWidth="1.4"
+          strokeDasharray="5 4"
+        />
+      </g>
+    );
+  } else if (zone === 'sleeve_length') {
+    const x1 = Rsh - 4;
+    const y1 = shoulderY + 4;
+    const x2 = cuffR.x + 6;
+    const y2 = cuffR.y + 2;
+    const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    measure = (
+      <g>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={accent} strokeWidth="2.4" />
+        <ArrowHead x={x1} y={y1} angleDeg={ang + 180} color={accent} />
+        <ArrowHead x={x2} y={y2} angleDeg={ang} color={accent} />
+        <line
+          x1={(x1 + x2) / 2}
+          y1={(y1 + y2) / 2}
+          x2={520}
+          y2={88}
+          stroke={accent}
+          strokeWidth="1.4"
+          strokeDasharray="5 4"
+        />
+      </g>
+    );
+  } else if (zone === 'shoulder') {
+    const y = shoulderY + 2;
+    const x1 = Lsh + 2;
+    const x2 = Rsh - 2;
+    measure = (
+      <g>
+        <line x1={x1} y1={y} x2={x2} y2={y} stroke={accent} strokeWidth="2.4" />
+        <ArrowHead x={x1} y={y} angleDeg={180} color={accent} />
+        <ArrowHead x={x2} y={y} angleDeg={0} color={accent} />
+        <line
+          x1={cx}
+          y1={y}
+          x2={470}
+          y2={70}
+          stroke={accent}
+          strokeWidth="1.4"
+          strokeDasharray="5 4"
+        />
+      </g>
+    );
+  } else {
+    const y = zone === 'chest' ? chestY + 8 : zone === 'waist' ? waistY : hemY - 6;
+    const half =
+      zone === 'chest' ? chestW - 4 : zone === 'waist' ? waistW - 2 : hemW - 4;
+    const x1 = cx - half;
+    const x2 = cx + half;
+    measure = (
+      <g>
+        <line x1={x1} y1={y} x2={x2} y2={y} stroke={accent} strokeWidth="2.6" />
+        <ArrowHead x={x1} y={y} angleDeg={180} color={accent} size={8} />
+        <ArrowHead x={x2} y={y} angleDeg={0} color={accent} size={8} />
+        <line
+          x1={cx}
+          y1={y}
+          x2={500}
+          y2={zone === 'chest' ? 78 : zone === 'waist' ? 200 : 300}
+          stroke={accent}
+          strokeWidth="1.4"
+          strokeDasharray="5 4"
+        />
+      </g>
+    );
+  }
+
+  const labelY =
+    zone === 'shirt_length' ? 318 : zone === 'sleeve_length' ? 78 : zone === 'shoulder' ? 62 : zone === 'waist' ? 192 : zone === 'bottom_hem' ? 292 : 70;
+
+  return (
+    <svg
+      viewBox="0 0 640 420"
+      className={compact ? 'w-full h-full' : 'w-full max-w-[560px] h-auto'}
+      role="img"
+      aria-label={`${header} ${calloutLines.join(' ')}`}
+    >
+      <rect width="640" height="420" fill="#FFFFFF" />
+      {/* Subtle fabric grain */}
+      <defs>
+        <pattern id="shirtGrain" width="4" height="4" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.35" fill="#D4D4D4" opacity="0.45" />
+          <circle cx="3" cy="3" r="0.25" fill="#C8C8C8" opacity="0.35" />
+        </pattern>
+      </defs>
+
+      <text
+        x="18"
+        y="28"
+        fill={ACCENT_BLUE}
+        fontFamily="Figtree, Rubik, sans-serif"
+        fontSize={compact ? 14 : 18}
+        fontWeight="700"
+        letterSpacing="0.04em"
+      >
+        {header}
+      </text>
+
+      <path d={bodyPath} fill="#F4F4F4" stroke="#111111" strokeWidth="1.35" strokeLinejoin="round" />
+      <path d={bodyPath} fill="url(#shirtGrain)" stroke="none" opacity="0.55" />
+
+      {showBack ? (
+        <>
+          {/* Yoke seam */}
+          <path
+            d={`M ${Lsh + 6} ${shoulderY + 2} Q ${cx} ${shoulderY + 18} ${Rsh - 6} ${shoulderY + 2}`}
+            fill="none"
+            stroke="#111111"
+            strokeWidth="1.1"
+          />
+          {/* Collar band */}
+          <path
+            d={`M ${cx - 22} ${topY + 8} Q ${cx} ${topY + 22} ${cx + 22} ${topY + 8}`}
+            fill="none"
+            stroke="#111111"
+            strokeWidth="1.1"
+          />
+        </>
+      ) : (
+        <>
+          {/* Collar inner */}
+          <path
+            d={`M ${cx - 8} ${topY + 28} L ${cx} ${topY + 18} L ${cx + 8} ${topY + 28}`}
+            fill="none"
+            stroke="#111111"
+            strokeWidth="1.1"
+          />
+          {/* Placket */}
+          <line x1={cx - 7} y1={topY + 32} x2={cx - 7} y2={hemY - 8} stroke="#111111" strokeWidth="1" />
+          <line x1={cx + 7} y1={topY + 32} x2={cx + 7} y2={hemY - 8} stroke="#111111" strokeWidth="1" />
+          {[70, 120, 170, 220, 270].map((yy) => (
+            <circle key={yy} cx={cx} cy={yy} r="3.2" fill="#F4F4F4" stroke="#111111" strokeWidth="1" />
+          ))}
+        </>
+      )}
+
+      {/* Cuff detail boxes */}
+      <rect
+        x={cuffL.x - 28}
+        y={cuffL.y - 2}
+        width="36"
+        height="28"
+        fill="#F8F8F8"
+        stroke="#111111"
+        strokeWidth="1.1"
+      />
+      <rect
+        x={cuffR.x - 8}
+        y={cuffR.y - 2}
+        width="36"
+        height="28"
+        fill="#F8F8F8"
+        stroke="#111111"
+        strokeWidth="1.1"
+      />
+      <circle cx={cuffL.x - 8} cy={cuffL.y + 12} r="2.2" fill="#111111" />
+      <circle cx={cuffR.x + 16} cy={cuffR.y + 12} r="2.2" fill="#111111" />
+
+      {measure}
+
+      <text
+        x="500"
+        y={labelY}
+        fill={accent}
+        fontFamily="Figtree, Rubik, sans-serif"
+        fontSize={compact ? 12 : 15}
+        fontWeight="500"
+      >
+        {calloutLines.map((line, i) => (
+          <tspan key={line} x="500" dy={i === 0 ? 0 : 18}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+    </svg>
+  );
+}
+
 export const TailoringZoneSketch: React.FC<{
   zone: TailoringZoneKey;
   /** Optional JPG override (admin matrix). Storefront prefers live SVG + size cm. */
   customImageUrl?: string;
+  /** Body fit name e.g. Slim Fit / Contemporary Fit / Regular Fit */
+  fit?: string;
   sizeLabel?: string;
   cmValue?: number;
   preferSvg?: boolean;
@@ -50,13 +432,16 @@ export const TailoringZoneSketch: React.FC<{
 }> = ({
   zone,
   customImageUrl,
+  fit,
   sizeLabel,
   cmValue,
   preferSvg = true,
-  variant = 'thumb',
+  variant = 'diagram',
   onActivate,
 }) => {
   const isDiagram = variant === 'diagram';
+
+  // Prefer dynamic SVG always for storefront (JPGs are heavy); only use admin JPG when preferSvg=false.
   if (!preferSvg && customImageUrl && customImageUrl.trim().length > 0) {
     return (
       <button
@@ -64,8 +449,8 @@ export const TailoringZoneSketch: React.FC<{
         onClick={onActivate}
         disabled={!onActivate}
         className={`${
-          isDiagram ? 'w-56 h-56' : 'w-12 h-12'
-        } rounded-none bg-[#F0F0F0] border border-black/10 overflow-hidden relative shrink-0 ${
+          isDiagram ? 'w-full max-w-xl' : 'w-12 h-12'
+        } rounded-none bg-white border border-black/10 overflow-hidden relative shrink-0 ${
           onActivate ? 'cursor-pointer hover:border-[#142B4E]' : ''
         }`}
       >
@@ -73,131 +458,57 @@ export const TailoringZoneSketch: React.FC<{
           src={customImageUrl}
           alt={`${zone} sketch`}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain bg-white"
         />
-        {cmValue !== undefined && (
-          <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[8px] font-mono-tabular text-center leading-tight py-[1px]">
-            {cmValue}cm
-          </span>
-        )}
       </button>
     );
   }
 
-  const scale =
-    cmValue && ZONE_BASE_CM[zone]
-      ? Math.max(0.82, Math.min(1.18, cmValue / ZONE_BASE_CM[zone]))
-      : 1;
-
   const Wrapper: React.ElementType = onActivate ? 'button' : 'div';
 
+  if (isDiagram) {
+    return (
+      <Wrapper
+        type={onActivate ? 'button' : undefined}
+        onClick={onActivate}
+        className={`w-full bg-white border border-black/10 overflow-hidden ${
+          onActivate ? 'cursor-pointer hover:border-[#2E75B6]' : ''
+        }`}
+        title={sizeLabel ? `${sizeLabel}: ${cmValue ?? ''} cm` : undefined}
+        aria-label={onActivate ? `Open ${zone} diagram` : undefined}
+      >
+        <MeasurementShirtSvg
+          zone={zone}
+          fit={fit}
+          sizeLabel={sizeLabel}
+          cmValue={cmValue}
+        />
+      </Wrapper>
+    );
+  }
+
+  // Compact thumb — same SVG cropped
   return (
     <Wrapper
       type={onActivate ? 'button' : undefined}
       onClick={onActivate}
-      className={`${
-        isDiagram ? 'w-56 h-56 sm:w-64 sm:h-64' : 'w-12 h-12'
-      } rounded-none bg-[#F0F0F0] border border-black/10 flex flex-col items-center justify-center relative shrink-0 overflow-hidden ${
-        onActivate ? 'cursor-pointer hover:border-[#142B4E] transition-colors' : ''
+      className={`w-14 h-14 rounded-none bg-white border border-black/10 flex items-center justify-center relative shrink-0 overflow-hidden ${
+        onActivate ? 'cursor-pointer hover:border-[#2E75B6] transition-colors' : ''
       }`}
       title={sizeLabel ? `${sizeLabel}: ${cmValue ?? ''} cm` : undefined}
       aria-label={onActivate ? `Open ${zone} diagram` : undefined}
     >
-      <svg
-        viewBox="0 0 48 48"
-        className={`${isDiagram ? 'w-48 h-48' : 'w-10 h-10'} text-neutral-500 transition-transform duration-300`}
-        style={{ transform: `scale(${0.92 + (scale - 1) * 0.35})` }}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-      >
-        {/* Dress shirt silhouette: pointed collar, placket, long sleeves + cuffs */}
-        <path
-          d="M17.5 9.5 L20.5 6.5 L24 11 L27.5 6.5 L30.5 9.5
-             L37 12.5 L40.5 16 L39.5 29.5 L34.5 29.5 L34.5 27.5 L35.5 16.5 L33 13.5
-             L33 41.5 Q24 44.5 15 41.5
-             L15 13.5 L12.5 16.5 L13.5 27.5 L13.5 29.5 L8.5 29.5 L7.5 16 L11 12.5 Z"
-          fill="#FFFFFF"
-          stroke="#9CA3AF"
-          strokeWidth="1.1"
-          strokeLinejoin="round"
+      <div className="w-[160%] h-[160%] -mt-1">
+        <MeasurementShirtSvg
+          zone={zone}
+          fit={fit}
+          sizeLabel={sizeLabel}
+          cmValue={cmValue}
+          compact
         />
-        {/* Collar fold / stand */}
-        <path
-          d="M20.5 6.5 L24 11 L27.5 6.5"
-          stroke="#9CA3AF"
-          strokeWidth="1.05"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M18.2 10.2 L24 13.2 L29.8 10.2"
-          stroke="#CBD5E1"
-          strokeWidth="0.9"
-        />
-        {/* Center front placket */}
-        <line x1="24" y1="13.5" x2="24" y2="41.2" stroke="#9CA3AF" strokeWidth="1" />
-        <line x1="22.6" y1="13.8" x2="22.6" y2="41" stroke="#D1D5DB" strokeWidth="0.7" />
-        <line x1="25.4" y1="13.8" x2="25.4" y2="41" stroke="#D1D5DB" strokeWidth="0.7" />
-        {/* Buttons */}
-        {[17.5, 22.5, 27.5, 32.5, 37.5].map((cy) => (
-          <circle key={cy} cx="24" cy={cy} r="0.85" fill="#9CA3AF" stroke="none" />
-        ))}
-        {/* Sleeve cuffs */}
-        <rect x="7.2" y="27.8" width="6.6" height="3.2" fill="#F8FAFC" stroke="#9CA3AF" strokeWidth="0.95" />
-        <rect x="34.2" y="27.8" width="6.6" height="3.2" fill="#F8FAFC" stroke="#9CA3AF" strokeWidth="0.95" />
-        <circle cx="10.5" cy="29.4" r="0.55" fill="#9CA3AF" stroke="none" />
-        <circle cx="37.5" cy="29.4" r="0.55" fill="#9CA3AF" stroke="none" />
-        {zone === 'shirt_length' && (
-          <g stroke="#142B4E" strokeWidth="1.6">
-            <line x1="24" y1={11 - 1.5 * scale} x2="24" y2={41 + 2.5 * scale} />
-            <polyline points={`21.5,${12 - 1.5 * scale} 24,${9.5 - 1.5 * scale} 26.5,${12 - 1.5 * scale}`} />
-            <polyline points={`21.5,${40.5 + 2 * scale} 24,${43 + 2 * scale} 26.5,${40.5 + 2 * scale}`} />
-          </g>
-        )}
-        {zone === 'sleeve_length' && (
-          <g stroke="#142B4E" strokeWidth="1.6">
-            <line x1="33.5" y1="12" x2={39 + 1.5 * scale} y2={28 + 1.5 * scale} />
-            <circle cx="33.5" cy="12" r="1.4" fill="#142B4E" />
-            <polyline
-              points={`${36.2 + scale},${26.5 + 1.5 * scale} ${39 + 1.5 * scale},${28 + 1.5 * scale} ${40.2 + 1.5 * scale},${25.5 + scale}`}
-            />
-          </g>
-        )}
-        {zone === 'waist' && (
-          <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 1.5 * scale} y1="30" x2={32 + 1.5 * scale} y2="30" />
-            <polyline points={`${18.2 - 1.5 * scale},27.5 ${16 - 1.5 * scale},30 ${18.2 - 1.5 * scale},32.5`} />
-            <polyline points={`${29.8 + 1.5 * scale},27.5 ${32 + 1.5 * scale},30 ${29.8 + 1.5 * scale},32.5`} />
-          </g>
-        )}
-        {zone === 'chest' && (
-          <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 1.5 * scale} y1="19.5" x2={32 + 1.5 * scale} y2="19.5" />
-            <polyline points={`${18.2 - 1.5 * scale},17 ${16 - 1.5 * scale},19.5 ${18.2 - 1.5 * scale},22`} />
-            <polyline points={`${29.8 + 1.5 * scale},17 ${32 + 1.5 * scale},19.5 ${29.8 + 1.5 * scale},22`} />
-          </g>
-        )}
-        {zone === 'bottom_hem' && (
-          <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={16 - 1.5 * scale} y1="41" x2={32 + 1.5 * scale} y2="41" />
-            <polyline points={`${18.2 - 1.5 * scale},38.5 ${16 - 1.5 * scale},41 ${18.2 - 1.5 * scale},43.5`} />
-            <polyline points={`${29.8 + 1.5 * scale},38.5 ${32 + 1.5 * scale},41 ${29.8 + 1.5 * scale},43.5`} />
-          </g>
-        )}
-        {zone === 'shoulder' && (
-          <g stroke="#1D63DC" strokeWidth="1.7">
-            <line x1={12.5 - 1.5 * scale} y1="12.2" x2={35.5 + 1.5 * scale} y2="12.2" />
-            <circle cx={12.5 - 1.5 * scale} cy="12.2" r="1.4" fill="#1D63DC" />
-            <circle cx={35.5 + 1.5 * scale} cy="12.2" r="1.4" fill="#1D63DC" />
-          </g>
-        )}
-      </svg>
+      </div>
       {cmValue !== undefined && (
-        <span
-          className={`${
-            isDiagram ? 'text-sm mt-1' : 'text-[8px] -mt-1 pb-0.5'
-          } font-mono-tabular font-semibold text-[#142B4E] leading-none`}
-        >
+        <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[8px] font-mono-tabular text-center leading-tight py-[1px]">
           {cmValue}cm
         </span>
       )}
@@ -215,13 +526,10 @@ export const CuffShowcaseIllustration: React.FC<{ name: string; selected?: boole
   if (name === 'Single French') {
     return (
       <svg viewBox="0 0 110 64" className="w-24 h-14" fill="none">
-        {/* Sleeve arm base */}
         <path d="M4 16 H26 V48 H4 Z" fill="#EFEFEF" stroke="#9CA3AF" strokeWidth="1.2" />
-        {/* Folded double French cuff */}
         <rect x="26" y="10" width="72" height="44" rx="2" fill={fill} stroke={accent} strokeWidth="1.6" />
         <line x1="62" y1="10" x2="62" y2="54" stroke={accent} strokeDasharray="3 2" strokeWidth="1.2" />
         <rect x="30" y="14" width="64" height="36" rx="1" stroke="#CBD5E1" strokeDasharray="2 2" strokeWidth="0.9" />
-        {/* Cufflink oval studs */}
         <ellipse cx="44" cy="32" rx="4" ry="2.8" fill="#142B4E" />
         <ellipse cx="80" cy="32" rx="4" ry="2.8" fill="#142B4E" />
       </svg>
@@ -244,7 +552,6 @@ export const CuffShowcaseIllustration: React.FC<{ name: string; selected?: boole
           strokeDasharray="2 2"
           strokeWidth="0.9"
         />
-        {/* Mother of pearl button */}
         <circle cx="80" cy="32" r="5" fill="#FFFFFF" stroke={accent} strokeWidth="1.3" />
         <circle cx="78.8" cy="30.8" r="0.8" fill={accent} />
         <circle cx="81.2" cy="30.8" r="0.8" fill={accent} />
@@ -279,7 +586,6 @@ export const CuffShowcaseIllustration: React.FC<{ name: string; selected?: boole
     );
   }
 
-  // Modern
   return (
     <svg viewBox="0 0 110 64" className="w-24 h-14" fill="none">
       <path d="M4 16 H26 V48 H4 Z" fill="#EFEFEF" stroke="#9CA3AF" strokeWidth="1.2" />
@@ -303,3 +609,6 @@ export const CuffShowcaseIllustration: React.FC<{ name: string; selected?: boole
     </svg>
   );
 };
+
+// Keep ZONE_BASE_CM referenced so scale helpers remain available to callers if needed.
+void ZONE_BASE_CM;

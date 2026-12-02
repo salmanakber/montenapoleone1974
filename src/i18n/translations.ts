@@ -44,6 +44,8 @@ export interface RegionCopy {
     emptyResult: string;
     loadMore: string;
     quickView: string;
+    starSeller: string;
+    topSeller: string;
   };
   pdp: {
     freeShippingBanner: string;
@@ -283,6 +285,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       emptyResult: 'No shirts match this regional filter.',
       loadMore: 'Load More Products',
       quickView: 'Configure & Buy',
+      starSeller: 'Star seller',
+      topSeller: 'Top seller',
     },
     pdp: {
       freeShippingBanner: 'Free DHL shipping on qualifying orders · Worldwide dispatch',
@@ -635,6 +639,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       emptyResult: 'Ingen skjorter funnet i dette utvalget.',
       loadMore: 'Last inn flere produkter',
       quickView: 'Velg passform',
+      starSeller: 'Stjerneselger',
+      topSeller: 'Bestselger',
     },
     pdp: {
       freeShippingBanner: 'Gratis frakt over 2 500 kr · Hjemlevering med DHL Express',
@@ -960,6 +966,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       emptyResult: 'Nessuna camicia trovata per questa selezione.',
       loadMore: 'Carica altri prodotti',
       quickView: 'Configura',
+      starSeller: 'Vendita top',
+      topSeller: 'Più venduto',
     },
     pdp: {
       freeShippingBanner: 'Spedizione DHL gratuita oltre €200 · Spedizione dall’Atelier di Treviso',
@@ -1253,6 +1261,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       emptyResult: 'Không tìm thấy sản phẩm phù hợp tại kho Việt Nam.',
       loadMore: 'Xem thêm sản phẩm',
       quickView: 'Tùy chỉnh & Mua',
+      starSeller: 'Bán chạy nhất',
+      topSeller: 'Top bán chạy',
     },
     pdp: {
       freeShippingBanner: 'Miễn phí vận chuyển DHL cho đơn từ 5.000.000 ₫ · Kho TP.HCM & Treviso',
