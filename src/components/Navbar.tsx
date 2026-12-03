@@ -387,19 +387,31 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
-          {/* Center Zone: Authentic MONTE NAPOLEONE 1974 Brand Mark */}
+          {/* Center Zone: official wordmark image + Cinzel 1974 (matches live site) */}
           <button
             type="button"
             onClick={() => {
               setB2cOpen(false);
               onNavigate('home');
             }}
-            className="flex flex-col items-center justify-center text-center group cursor-pointer shrink-0"
+            className="flex flex-col items-center justify-center text-center group cursor-pointer shrink-0 gap-0.5 sm:gap-[3px]"
+            aria-label="Monte Napoleone 1974 — Home"
           >
-            <span className="font-serif-brand text-[14px] sm:text-2xl tracking-[0.11em] sm:tracking-[0.18em] font-medium uppercase leading-none whitespace-nowrap">
-              MONTE NAPOLEONE
-            </span>
-            <span className="font-serif-brand text-[9px] sm:text-[11px] tracking-[0.3em] sm:tracking-[0.35em] opacity-80 mt-0.5 leading-none">
+            <img
+              src="/brand/monte-napoleone-logo.png"
+              alt="MONTE NAPOLEONE"
+              className="h-5 sm:h-[30px] w-auto max-w-[min(52vw,280px)] object-contain object-center"
+              draggable={false}
+            />
+            <span
+              className="font-serif-brand text-[8px] sm:text-[11px] font-normal uppercase leading-none whitespace-nowrap"
+              style={{
+                letterSpacing: '0.32em',
+                marginRight: '-0.32em',
+                color: '#a5a5a5',
+                WebkitFontSmoothing: 'antialiased',
+              }}
+            >
               1974
             </span>
           </button>
@@ -640,11 +652,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="text-left cursor-pointer min-w-0"
                 >
                   <img
-                    src="/assets/aistudio/logo__2__1ee1df15.png"
-                    alt="Monte Napoleone 1974"
+                    src="/brand/monte-napoleone-logo.png"
+                    alt="MONTE NAPOLEONE"
                     className="h-5 w-auto max-w-[190px] object-contain"
+                    draggable={false}
                   />
-                  <div className="text-[10px] text-neutral-500 mt-1 truncate">
+                  <div
+                    className="font-serif-brand text-[9px] uppercase leading-none mt-1"
+                    style={{ letterSpacing: '0.28em', marginRight: '-0.28em', color: '#a5a5a5' }}
+                  >
+                    1974
+                  </div>
+                  <div className="text-[10px] text-neutral-500 mt-1.5 truncate">
                     {region.name} · {region.warehouse_name}
                   </div>
                 </button>
