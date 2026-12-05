@@ -155,10 +155,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 onSelectCategory('all');
                 setVisibleLimit(9);
               }}
-              className={`snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 text-xs flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`mn-cat-tab snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
                 selectedCategory === 'all'
-                  ? 'bg-[#142B4E] text-white font-semibold'
-                  : 'text-neutral-700 hover:bg-neutral-100'
+                  ? 'mn-cat-tab-active'
+                  : 'hover:bg-neutral-50'
               }`}
             >
               {copy.catalog.allCategories}
@@ -178,10 +178,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       setVisibleLimit(9);
                     }
                   }}
-                  className={`snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 text-xs flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`mn-cat-tab snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#142B4E] text-white font-semibold'
-                      : 'text-neutral-700 hover:bg-neutral-100'
+                      ? 'mn-cat-tab-active'
+                      : 'hover:bg-neutral-50'
                   }`}
                 >
                   {getCategoryName(cat)}
@@ -205,15 +205,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         {childCategories.length > 0 && activeParentCategory && (
           <nav
             aria-label="Subcategories"
-            className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2 py-1 bg-[#F7F7F7] border border-black/10 rounded-lg text-[11px]"
+            className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2 py-1 bg-[#F7F7F7] border border-black/10 rounded-lg"
           >
             <button
               type="button"
               onClick={() => onSelectCategory(activeParentCategory.slug)}
-              className={`px-2.5 py-1 rounded transition-colors cursor-pointer ${
+              className={`mn-cat-tab px-2.5 py-1 rounded transition-colors cursor-pointer ${
                 selectedCategory === activeParentCategory.slug
-                  ? 'bg-[#142B4E] text-white font-medium'
-                  : 'text-neutral-600 hover:bg-white'
+                  ? 'mn-cat-tab-active'
+                  : 'hover:bg-white'
               }`}
             >
               All {getCategoryName(activeParentCategory)}
@@ -223,10 +223,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 key={sub.slug}
                 type="button"
                 onClick={() => onSelectCategory(sub.slug)}
-                className={`px-2.5 py-1 rounded transition-colors cursor-pointer ${
+                className={`mn-cat-tab px-2.5 py-1 rounded transition-colors cursor-pointer ${
                   selectedCategory === sub.slug
-                    ? 'bg-[#142B4E] text-white font-medium'
-                    : 'text-neutral-600 hover:bg-white'
+                    ? 'mn-cat-tab-active'
+                    : 'hover:bg-white'
                 }`}
               >
                 {getCategoryName(sub)}
@@ -236,9 +236,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         )}
 
         <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-black/10 pb-2.5">
-          <div className="text-xs text-neutral-500">
+          <div className="text-[12px] font-thin text-[#949598]">
             {region.name} · {region.warehouse_name} ·{' '}
-            <span className="font-mono-tabular">{filteredProducts.length}</span> items
+            <span className="tabular-nums">{filteredProducts.length}</span> items
           </div>
 
           <div className="relative w-full sm:w-72">

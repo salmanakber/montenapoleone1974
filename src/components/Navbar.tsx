@@ -246,9 +246,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         data-sticky-mode={floatingStickyBar ? 'floating' : 'anchored'}
         className={`fixed z-40 transition-all duration-300 ${
           floatingStickyBar
-            ? 'top-2 inset-x-0 sm:inset-x-2 max-w-[1640px] mx-auto rounded-none shadow-md border border-black/10 bg-white/95 backdrop-blur-md text-[#1A1A1A]'
+            ? 'top-2 inset-x-0 sm:inset-x-2 max-w-[1640px] mx-auto rounded-none shadow-md border border-black/10 bg-white/95 backdrop-blur-md text-[#949598]'
             : solidHeader
-            ? 'top-0 left-0 right-0 bg-white/98 backdrop-blur-md text-[#1A1A1A] border-b border-black/10'
+            ? 'top-0 left-0 right-0 bg-white/98 backdrop-blur-md text-[#949598] border-b border-black/10'
             : 'top-0 left-0 right-0 bg-gradient-to-b from-black/45 to-transparent text-white'
         }`}
       >
@@ -332,7 +332,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <RegionFlagCircle code={region.code} />
                       <div className="leading-tight">
                         <div className="text-[11px] text-neutral-500">{copy.nav.regionLabel}</div>
-                        <div className="text-sm font-medium text-[#1A1A1A]">
+                        <div className="text-[16px] font-thin text-[#949598]">
                           {region.name} • {region.currency_symbol} {region.currency_code}
                         </div>
                       </div>
@@ -365,18 +365,25 @@ export const Navbar: React.FC<NavbarProps> = ({
                             setRegionOpen(false);
                           }}
                           className={`w-full py-3.5 px-2 flex items-center justify-between text-left transition-colors cursor-pointer ${
-                            active ? 'bg-[#F8F8F8] font-semibold' : 'hover:bg-neutral-50'
+                            active ? 'bg-[#F8F8F8]' : 'hover:bg-neutral-50'
                           }`}
                         >
                           <div className="flex items-center gap-3.5">
                             <RegionFlagCircle code={r.code} />
-                            <span className="text-sm text-[#1A1A1A]">{r.name}</span>
+                            <span
+                              className={`text-[16px] text-[#949598] ${
+                                active ? 'font-bold' : 'font-thin'
+                              }`}
+                              style={{ fontFamily: 'Figtree, serif' }}
+                            >
+                              {r.name}
+                            </span>
                           </div>
-                          <div className="flex items-center gap-2.5 text-neutral-500">
-                            <span className="text-xs font-mono-tabular text-neutral-600">
+                          <div className="flex items-center gap-2.5 text-[#949598]">
+                            <span className="text-[12px] font-thin tabular-nums">
                               {r.currency_symbol} {r.currency_code}
                             </span>
-                            <ChevronRight className="w-4 h-4 text-neutral-400" />
+                            <ChevronRight className="w-4 h-4 text-[#949598]" />
                           </div>
                         </button>
                       );
@@ -416,17 +423,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </button>
 
-          {/* Right Zone: Single-line Storefront Links + B2C Mega-Dropdown Trigger + Bag */}
-          <nav className="flex items-center gap-3 sm:gap-5 text-xs sm:text-[13px] tracking-wide">
+          {/* Right Zone — live: Figtree 16px / weight 100 / #949598; active 700 */}
+          <nav className="flex items-center gap-3 sm:gap-5">
             <button
               type="button"
               onClick={() => {
                 setB2cOpen(false);
                 onNavigate('b2b');
               }}
-              className={`hidden md:inline-block whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
-                activeView === 'b2b' ? 'font-semibold underline' : ''
-              }`}
+              className={`mn-nav-link hidden md:inline-block whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
+                activeView === 'b2b' ? 'mn-nav-link-active underline' : ''
+              } ${!solidHeader && !floatingStickyBar ? 'text-white' : ''}`}
             >
               {copy.nav.b2b}
             </button>
@@ -439,9 +446,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
               aria-expanded={b2cOpen}
               aria-label={`${copy.nav.b2c} categories menu`}
-              className={`hidden md:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
-                activeView === 'catalog' || b2cOpen ? 'font-semibold underline' : ''
-              }`}
+              className={`mn-nav-link hidden md:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
+                activeView === 'catalog' || b2cOpen ? 'mn-nav-link-active underline' : ''
+              } ${!solidHeader && !floatingStickyBar ? 'text-white' : ''}`}
             >
               <span>{copy.nav.b2c}</span>
               <ChevronDown
@@ -455,9 +462,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setB2cOpen(false);
                 onNavigate('about');
               }}
-              className={`hidden lg:inline-block whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
-                activeView === 'about' ? 'font-semibold underline' : ''
-              }`}
+              className={`mn-nav-link hidden lg:inline-block whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
+                activeView === 'about' ? 'mn-nav-link-active underline' : ''
+              } ${!solidHeader && !floatingStickyBar ? 'text-white' : ''}`}
             >
               {copy.nav.aboutUs}
             </button>
@@ -469,7 +476,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onOpenSearch();
               }}
               aria-label={copy.nav.search}
-              className="hidden lg:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:opacity-75 cursor-pointer"
+              className={`mn-nav-link hidden lg:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:opacity-75 cursor-pointer ${
+                !solidHeader && !floatingStickyBar ? 'text-white' : ''
+              }`}
             >
               <Search className="w-3.5 h-3.5" />
               <span>{copy.nav.search}</span>
@@ -481,9 +490,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onNavigate('account');
               }}
               aria-label={copy.nav.account}
-              className={`hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
-                activeView === 'account' ? 'font-semibold underline' : ''
-              }`}
+              className={`mn-nav-link hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline underline-offset-4 cursor-pointer ${
+                activeView === 'account' ? 'mn-nav-link-active underline' : ''
+              } ${!solidHeader && !floatingStickyBar ? 'text-white' : ''}`}
             >
               <User className="w-3.5 h-3.5 lg:hidden" />
               <span>{authUser ? authUser.name.split(' ')[0] : copy.nav.account}</span>
@@ -495,7 +504,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onOpenWishlist();
               }}
               aria-label={`${copy.nav.wishlist} (${wishlistCount})`}
-              className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:opacity-75 cursor-pointer"
+              className={`mn-nav-link hidden sm:inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:opacity-75 cursor-pointer ${
+                !solidHeader && !floatingStickyBar ? 'text-white' : ''
+              }`}
             >
               <Heart className="w-3.5 h-3.5 lg:hidden" />
               <span>
@@ -519,10 +530,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? `${cartCount} items · ${cartPieceCount} pcs`
                   : undefined
               }
-              className="relative p-1.5 flex items-center gap-1.5 hover:opacity-75 transition-opacity cursor-pointer"
+              className={`mn-nav-link relative p-1.5 flex items-center gap-1.5 hover:opacity-75 transition-opacity cursor-pointer ${
+                !solidHeader && !floatingStickyBar ? 'text-white' : ''
+              }`}
             >
               <ShoppingBag className="w-5 h-5" />
-              <span className="font-mono-tabular text-xs font-semibold">{cartCount}</span>
+              <span className="text-[11px] font-thin text-[#949498] tabular-nums">{cartCount}</span>
             </button>
           </nav>
         </div>
@@ -558,7 +571,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
                     </div>
-                    <span className="mt-1.5 text-[11px] sm:text-xs font-medium uppercase tracking-[0.08em] text-neutral-700 group-hover:text-[#142B4E] group-hover:underline">
+                    <span className="mn-mega-label mt-1.5 group-hover:underline group-hover:text-[#6b6b6b]">
                       {card.label}
                     </span>
                   </button>
@@ -567,14 +580,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Quick Sub-Category & Custom Admin Links Bar */}
               <div className="mt-3.5 pt-3 border-t border-black/10 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-4 text-xs">
+                <div className="flex flex-wrap items-center gap-4 font-ui text-[12px] text-[#6b6b6b]">
                   <button
                     type="button"
                     onClick={() => {
                       setB2cOpen(false);
                       onNavigate('catalog', { category: 'all' });
                     }}
-                    className="font-medium text-[#142B4E] hover:underline cursor-pointer"
+                    className="font-normal hover:underline cursor-pointer"
                   >
                     {copy.nav.allShirts}
                   </button>
@@ -589,8 +602,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                           if (c.slug === 'b2b') onNavigate('b2b');
                           else onNavigate('catalog', { category: c.slug });
                         }}
-                        className={`hover:text-[#142B4E] hover:underline cursor-pointer ${
-                          c.parent_id ? 'text-neutral-500 text-[11px]' : 'text-neutral-700 font-medium'
+                        className={`hover:underline cursor-pointer ${
+                          c.parent_id ? 'text-[11px] text-[#949598]' : 'font-normal'
                         }`}
                       >
                         {c.parent_id ? `↳ ${getCategoryName(c)}` : getCategoryName(c)}
@@ -605,7 +618,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         if (lnk.target_type === 'view') onNavigate(lnk.target_value as AppView);
                         else onNavigate('catalog', { category: lnk.target_value });
                       }}
-                      className="text-[#142B4E] font-medium hover:underline cursor-pointer"
+                      className="font-normal hover:underline cursor-pointer"
                     >
                       {getMenuTitle(lnk)}
                     </button>
@@ -694,10 +707,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                       className="w-full px-3.5 py-3 bg-[#F7F7F7] hover:bg-[#EFEFEF] border border-black/10 flex items-center justify-between text-left transition-colors cursor-pointer"
                     >
                       <div>
-                        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#142B4E]">
+                        <div className="mn-nav-link mn-nav-link-active text-[16px]">
                           {copy.nav.b2c} · Shirts
                         </div>
-                        <div className="text-[11px] text-neutral-500 mt-0.5">
+                        <div className="text-[12px] font-thin text-[#949598] mt-0.5">
                           Linen, Business, T-Shirts & Piqué
                         </div>
                       </div>
@@ -708,7 +721,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <div className="text-[11px] uppercase tracking-widest text-neutral-400 mb-2.5">
                         Collections
                       </div>
-                      <ul className="space-y-2.5 text-sm">
+                      <ul className="space-y-2.5">
                         <li>
                           <button
                             type="button"
@@ -716,7 +729,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               onNavigate('catalog', { category: 'all' });
                               setDrawerOpen(false);
                             }}
-                            className="w-full text-left font-medium hover:text-[#142B4E] cursor-pointer"
+                            className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                           >
                             {copy.nav.allShirts}
                           </button>
@@ -735,8 +748,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   }
                                   setDrawerOpen(false);
                                 }}
-                                className={`w-full text-left hover:text-[#142B4E] cursor-pointer ${
-                                  c.parent_id ? 'pl-3 text-xs text-neutral-500' : 'text-neutral-700'
+                                className={`mn-cat-tab w-full text-left hover:underline cursor-pointer ${
+                                  c.parent_id ? 'pl-3 text-[11px]' : ''
                                 }`}
                               >
                                 {c.parent_id ? `↳ ${getCategoryName(c)}` : getCategoryName(c)}
@@ -746,14 +759,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </ul>
                     </div>
 
-                    <div className="pt-4 border-t border-black/10 space-y-2.5 text-sm">
+                    <div className="pt-4 border-t border-black/10 space-y-2.5">
                       <button
                         type="button"
                         onClick={() => {
                           onNavigate('b2b');
                           setDrawerOpen(false);
                         }}
-                        className="w-full text-left font-medium hover:text-[#142B4E] cursor-pointer"
+                        className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                       >
                         {copy.nav.b2b} — {copy.home.b2bTitle}
                       </button>
@@ -763,7 +776,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onNavigate('about');
                           setDrawerOpen(false);
                         }}
-                        className="w-full text-left text-neutral-700 hover:text-[#142B4E] cursor-pointer"
+                        className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                       >
                         {copy.nav.aboutUs}
                       </button>
@@ -773,7 +786,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onNavigate('account');
                           setDrawerOpen(false);
                         }}
-                        className="w-full text-left text-neutral-700 hover:text-[#142B4E] cursor-pointer"
+                        className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                       >
                         {copy.nav.account} & Order Tracking
                       </button>
@@ -783,7 +796,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onOpenWishlist();
                           setDrawerOpen(false);
                         }}
-                        className="w-full text-left text-neutral-700 hover:text-[#142B4E] cursor-pointer"
+                        className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                       >
                         {copy.nav.wishlist} ({wishlistCount})
                       </button>
@@ -793,7 +806,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onOpenSearch();
                           setDrawerOpen(false);
                         }}
-                        className="w-full text-left text-neutral-700 hover:text-[#142B4E] cursor-pointer"
+                        className="mn-nav-link w-full text-left hover:underline cursor-pointer"
                       >
                         {copy.nav.search}
                       </button>
@@ -839,7 +852,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                             />
                           </div>
-                          <span className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#1A1A1A] group-hover:text-[#142B4E] leading-tight">
+                          <span className="mn-mega-label mt-1.5 leading-tight group-hover:underline">
                             {card.label}
                           </span>
                         </button>

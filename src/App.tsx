@@ -971,7 +971,7 @@ export default function App() {
     : 'h-7';
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#1A1A1A]">
+    <div className="min-h-screen flex flex-col bg-white text-black">
       {activeView !== 'admin' && (
         <Navbar
           activeView={activeView}

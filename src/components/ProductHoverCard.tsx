@@ -85,7 +85,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
                 {outOfStockLabel}
               </span>
             ) : (
-              <span className="absolute top-3 left-3 z-10 text-xs font-mono-tabular text-neutral-700 pointer-events-none">
+              <span className="absolute top-3 left-3 z-10 text-[12px] font-thin text-[#999999] tabular-nums pointer-events-none">
                 {product.stock_qty}
               </span>
             )}
@@ -192,10 +192,10 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
         )}
       </div>
 
-      {/* Clean Caption & Prominent Price Below Image */}
+      {/* Live card: title Figtree 15/500/#1A1A1A; price Figtree 13/300/#7b7a7a */}
       <div className="mt-2 flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-[#1A1A1A] leading-snug">
+          <h2 className="mn-card-title">
             <button
               type="button"
               onClick={() => onOpenProduct(product.slug)}
@@ -208,13 +208,12 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
             <div
               className="mt-0.5 flex items-center gap-2"
               data-testid={`card-price-${product.sku}`}
-              style={{ fontFamily: 'Figtree, serif' }}
             >
-              <span className="text-[15px] font-light text-[#77a464]">
+              <span className="mn-card-price">
                 {formatRegionalPrice(product.price, regionCode)}
               </span>
               {product.compare_at_price && (
-                <span className="text-xs font-light line-through text-neutral-400">
+                <span className="mn-card-price line-through opacity-60">
                   {formatRegionalPrice(product.compare_at_price, regionCode)}
                 </span>
               )}

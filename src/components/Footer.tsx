@@ -76,7 +76,7 @@ export const Footer: React.FC<FooterProps> = ({
   };
 
   return (
-    <footer className="bg-white border-t border-black/10 text-[#1A1A1A]">
+    <footer className="bg-white border-t border-black/10 text-black">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-10">
           {/* Column 1: About Us */}
@@ -84,38 +84,34 @@ export const Footer: React.FC<FooterProps> = ({
             <button
               type="button"
               onClick={onNavigateAbout}
-              className="text-xs font-medium uppercase tracking-[0.12em] text-neutral-500 hover:text-[#142B4E] mb-4 cursor-pointer text-left"
+              className="mn-footer-heading hover:underline mb-4 cursor-pointer text-left"
             >
               {copy.footer.aboutHeading} →
             </button>
-            <p className="text-xs leading-relaxed text-neutral-600">{copy.footer.aboutText}</p>
+            <p className="mn-footer-body">{copy.footer.aboutText}</p>
           </div>
 
           {/* Column 2: Contact */}
           <div>
-            <h2 className="text-xs font-medium uppercase tracking-[0.12em] text-neutral-500 mb-4">
-              {copy.footer.contactHeading}
-            </h2>
+            <h2 className="mn-footer-heading">{copy.footer.contactHeading}</h2>
             <a
               href="mailto:monte@montenapoleone1974.com"
-              className="text-xs font-medium text-[#142B4E] hover:underline block mb-3"
+              className="mn-footer-link hover:underline block mb-3"
             >
               monte@montenapoleone1974.com
             </a>
-            <p className="text-xs leading-relaxed text-neutral-600">{copy.footer.contactNote}</p>
+            <p className="mn-footer-body">{copy.footer.contactNote}</p>
           </div>
 
           {/* Column 3: Address / Warehouse */}
           <div>
-            <h2 className="text-xs font-medium uppercase tracking-[0.12em] text-neutral-500 mb-4">
-              {copy.footer.addressHeading}
-            </h2>
-            <p className="text-xs leading-relaxed text-neutral-600">
+            <h2 className="mn-footer-heading">{copy.footer.addressHeading}</h2>
+            <p className="mn-footer-body">
               GULBRANDSENS AGENCIES SHOWROOM
               <br />
               Maridalsveien 87, 0461 Oslo, Norway
               <br />
-              <span className="text-neutral-500 mt-2 block">
+              <span className="text-[#949598] mt-2 block">
                 {region.warehouse_name}
               </span>
             </p>
@@ -123,10 +119,8 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Column 4: Information pages (in-app, redesigned from legacy WordPress) */}
           <div>
-            <h2 className="text-xs font-medium uppercase tracking-[0.12em] text-neutral-500 mb-4">
-              {copy.footer.infoHeading}
-            </h2>
-            <ul className="space-y-2 text-xs text-[#142B4E]">
+            <h2 className="mn-footer-heading">{copy.footer.infoHeading}</h2>
+            <ul className="space-y-2">
               {copy.footer.infoLinks.map((label, idx) => {
                 const slug = FOOTER_INFO_SLUGS[idx];
                 if (!slug) return null;
@@ -135,7 +129,7 @@ export const Footer: React.FC<FooterProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateInfo(slug)}
-                      className="hover:underline text-left cursor-pointer"
+                      className="mn-footer-link hover:underline text-left cursor-pointer"
                     >
                       {label}
                     </button>
@@ -146,7 +140,7 @@ export const Footer: React.FC<FooterProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSizeGuide}
-                  className="hover:underline text-left cursor-pointer"
+                  className="mn-footer-link hover:underline text-left cursor-pointer"
                 >
                   {copy.pdp.sizeGuide}
                 </button>
@@ -156,16 +150,14 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Column 5: Follow Us */}
           <div>
-            <h2 className="text-xs font-medium uppercase tracking-[0.12em] text-neutral-500 mb-4">
-              {copy.footer.followHeading}
-            </h2>
-            <ul className="space-y-2 text-xs text-[#142B4E]">
+            <h2 className="mn-footer-heading">{copy.footer.followHeading}</h2>
+            <ul className="space-y-2">
               <li>
                 <a
                   href="https://www.facebook.com/MonteNapoleoneShirts"
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:underline"
+                  className="mn-footer-link hover:underline"
                 >
                   Facebook
                 </a>
@@ -175,7 +167,7 @@ export const Footer: React.FC<FooterProps> = ({
                   href="https://www.instagram.com/montenapoleoneshirts/"
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:underline"
+                  className="mn-footer-link hover:underline"
                 >
                   Instagram
                 </a>
@@ -187,7 +179,7 @@ export const Footer: React.FC<FooterProps> = ({
         {/* Newsletter & Authentic Payment/DHL Logo Strip matching montenapoleone1974.com (No Stripe logo) */}
         <div className="mt-12 pt-8 border-t border-black/10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <form onSubmit={handleSubscribe} className="flex flex-wrap items-center gap-3">
-            <label htmlFor="footer-newsletter" className="text-xs font-medium text-neutral-600">
+            <label htmlFor="footer-newsletter" className="mn-footer-body">
               {copy.footer.newsletterLabel}
             </label>
             <input
@@ -197,17 +189,18 @@ export const Footer: React.FC<FooterProps> = ({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={copy.footer.newsletterPlaceholder}
-              className="border-b border-black/25 focus:border-[#142B4E] outline-none py-1.5 px-1 text-xs w-56 bg-transparent"
+              className="border-b border-black/25 focus:border-[#949598] outline-none py-1.5 px-1 text-[12px] font-thin text-black w-56 bg-transparent"
+              style={{ fontFamily: 'Figtree, serif' }}
             />
             <button
               type="submit"
               disabled={submitting}
-              className="text-xs font-medium text-[#142B4E] hover:underline uppercase tracking-wider cursor-pointer"
+              className="mn-footer-link hover:underline cursor-pointer"
             >
               {copy.footer.send}
             </button>
             {statusMessage && (
-              <span className="text-xs text-[#4F8A47] font-medium">{statusMessage}</span>
+              <span className="text-[12px] text-[#4CAF50] font-light">{statusMessage}</span>
             )}
           </form>
 

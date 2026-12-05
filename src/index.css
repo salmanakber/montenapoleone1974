@@ -2,17 +2,30 @@
 
 @layer base {
   :root {
-    /* Match live montenapoleone1974.com computed stack: Figtree, serif */
+    /* Live montenapoleone1974.com: Figtree body + Rubik chrome + Cinzel brand */
     --font-serif: 'Cinzel', 'Trajan Pro', 'Times New Roman', Georgia, serif;
     --font-sans: 'Figtree', serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-ui: 'Rubik', 'Figtree', sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --mn-text: #000000;
+    --mn-text-muted: #949598;
+    --mn-text-soft: #7b7a7a;
+    --mn-text-tab: #6b6b6b;
+    --mn-text-title: #1a1a1a;
+    --mn-text-active: #2b2b2b;
+    --mn-link: #202cc1;
+    --mn-price-pdp: #77a464;
+    --mn-brand-1974: #a5a5a5;
   }
 
   body {
     font-family: var(--font-sans);
-    color: #1A1A1A;
-    background-color: #FFFFFF;
+    color: var(--mn-text);
+    background-color: #ffffff;
     -webkit-font-smoothing: antialiased;
+    font-size: 16px;
+    font-weight: 400;
   }
 
   h1, h2, h3, .font-brand {
@@ -24,11 +37,99 @@
   font-family: var(--font-serif);
 }
 
+.font-ui {
+  font-family: var(--font-ui);
+}
+
 .font-mono-tabular {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Live nav links: Figtree 16 / 100 / #949598; active 700 */
+.mn-nav-link {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 100;
+  color: var(--mn-text-muted);
+  letter-spacing: normal;
+  line-height: normal;
+}
+.mn-nav-link-active {
+  font-weight: 700;
+}
+
+/* Live category tabs: Rubik+Figtree 12 / 400 / #6b6b6b */
+.mn-cat-tab {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mn-text-tab);
+  line-height: 15px;
+}
+.mn-cat-tab-active {
+  font-weight: 600;
+  color: var(--mn-text-active);
+  background-color: #f3f3f3;
+}
+
+/* Live product card title: Figtree 15 / 500 / #1A1A1A uppercase */
+.mn-card-title {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--mn-text-title);
+  text-transform: uppercase;
+  line-height: 1.35;
+  letter-spacing: normal;
+}
+
+/* Live product card price: Figtree 13 / 300 / #7b7a7a */
+.mn-card-price {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 300;
+  color: var(--mn-text-soft);
+  line-height: normal;
+}
+
+/* Live mega / drawer category labels: Rubik ~13–15 / 200 */
+.mn-mega-label {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 200;
+  color: #949498;
+  text-transform: uppercase;
+  letter-spacing: normal;
+  line-height: 1.2;
+}
+
+/* Live footer headings: Rubik ~14–15 / 300 / #7b7a7a */
+.mn-footer-heading {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 300;
+  color: var(--mn-text-soft);
+  text-transform: none;
+  letter-spacing: normal;
+  margin-bottom: 1rem;
+}
+
+.mn-footer-body {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mn-text-soft);
+  line-height: 1.55;
+}
+
+.mn-footer-link {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mn-link);
 }
