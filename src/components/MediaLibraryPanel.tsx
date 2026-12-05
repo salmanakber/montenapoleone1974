@@ -1,10 +1,22 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Check, Copy, FolderOpen, ImagePlus, Search, Trash2, UploadCloud } from 'lucide-react';
-import type { MediaAsset } from '../types.ts';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FolderOpen,
+  ImagePlus,
+  Search,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
+import type { MediaAsset, Product } from '../types.ts';
 
 interface MediaLibraryPanelProps {
   authToken: string;
   media: MediaAsset[];
+  /** Used to group media under real product titles when URLs match galleries. */
+  products?: Product[];
   pickerMode?: boolean;
   /** When false, caller renders its own choose-image footer (avoids sticky overlap glitch). */
   showStickyBar?: boolean;
@@ -24,14 +36,79 @@ const FOLDERS: Array<MediaAsset['folder'] | 'all'> = [
   'uploads',
 ];
 
-/** Derive product article group from filename / caption / URL (e.g. #L62, #F97, OX4). */
-function deriveProductGroup(asset: MediaAsset): string {
-  const hay = `${asset.original_name} ${asset.alt_text} ${asset.caption} ${asset.filename} ${asset.url}`;
+const PAGE_SIZE_OPTIONS = [24, 48, 96] as const;
+
+function mediaKey(url: string): string {
+  const clean = String(url || '')
+    .split('?')[0]
+    .trim()
+    .toLowerCase();
+  if (!clean) return '';
+  const base = clean.split('/').pop() || clean;
+  return base;
+}
+
+function extractArticleCode(hay: string): string | null {
   const m =
     hay.match(/#\s*((?:F|L|OX|B|S)\d+)/i) ||
     hay.match(/(?:^|[^a-z0-9])fabric-closeup-((?:f|l|ox)\d+)/i) ||
     hay.match(/(?:^|[^a-z0-9])((?:F|L|OX)\d+)(?:[^a-z0-9]|$)/i);
-  if (m) return `#${m[1].toUpperCase()}`;
+  return m ? `#${m[1].toUpperCase()}` : null;
+}
+
+/** Build URL/basename → product group label map from catalog products. */
+function buildProductMediaIndex(products: Product[] | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!products?.length) return map;
+  for (const p of products) {
+    const code =
+      extractArticleCode(`${p.title} ${p.sku} ${p.slug}`) ||
+      (p.sku ? `#${p.sku}` : null);
+    const label = code
+      ? `${code} · ${p.title || p.sku}`
+      : p.title || p.sku || `Product #${p.id}`;
+    const urls = [
+      p.primary_image,
+      p.secondary_image,
+      ...(Array.isArray(p.gallery) ? p.gallery : []),
+    ];
+    for (const u of urls) {
+      if (!u) continue;
+      const full = String(u).split('?')[0].toLowerCase();
+      const base = mediaKey(u);
+      if (full && !map.has(full)) map.set(full, label);
+      if (base && !map.has(base)) map.set(base, label);
+      // Also index by article code key for fabric close-ups of that product
+      if (code) {
+        const codeKey = code.toLowerCase();
+        if (!map.has(`code:${codeKey}`)) map.set(`code:${codeKey}`, label);
+      }
+    }
+  }
+  return map;
+}
+
+function deriveProductGroup(
+  asset: MediaAsset,
+  productIndex: Map<string, string>
+): string {
+  const full = String(asset.url || '')
+    .split('?')[0]
+    .toLowerCase();
+  const base = mediaKey(asset.url);
+  const fromProduct =
+    (full && productIndex.get(full)) ||
+    (base && productIndex.get(base)) ||
+    null;
+  if (fromProduct) return fromProduct;
+
+  const hay = `${asset.original_name} ${asset.alt_text} ${asset.caption} ${asset.filename} ${asset.url}`;
+  const code = extractArticleCode(hay);
+  if (code) {
+    const byCode = productIndex.get(`code:${code.toLowerCase()}`);
+    if (byCode) return byCode;
+    return code;
+  }
   if (asset.folder === 'products') return 'Products (ungrouped)';
   return `Folder · ${asset.folder}`;
 }
@@ -39,6 +116,7 @@ function deriveProductGroup(asset: MediaAsset): string {
 export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   authToken,
   media,
+  products = [],
   pickerMode = false,
   showStickyBar = true,
   onRefresh,
@@ -49,6 +127,8 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [groupByProduct, setGroupByProduct] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZE_OPTIONS)[number]>(24);
   const [uploadFolder, setUploadFolder] = useState<MediaAsset['folder']>('uploads');
   const [selectedId, setSelectedId] = useState<number | null>(
     selectedAssetId ?? media[0]?.id ?? null
@@ -66,13 +146,19 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   const [savingMeta, setSavingMeta] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const gridTopRef = useRef<HTMLDivElement>(null);
+
+  const productIndex = useMemo(() => buildProductMediaIndex(products), [products]);
+
+  const effectiveGroupByProduct =
+    selectedFolder === 'products' ? true : groupByProduct;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return media.filter((m) => {
       if (selectedFolder !== 'all' && m.folder !== selectedFolder) return false;
       if (!q) return true;
-      const group = deriveProductGroup(m).toLowerCase();
+      const group = deriveProductGroup(m, productIndex).toLowerCase();
       return (
         m.original_name.toLowerCase().includes(q) ||
         m.alt_text.toLowerCase().includes(q) ||
@@ -81,13 +167,15 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         m.url.toLowerCase().includes(q)
       );
     });
-  }, [media, selectedFolder, search]);
+  }, [media, selectedFolder, search, productIndex]);
 
   const groupedFiltered = useMemo(() => {
-    if (!groupByProduct) return [{ key: 'all', label: 'All', items: filtered }];
+    if (!effectiveGroupByProduct) {
+      return [{ key: 'all', label: 'All', items: filtered }];
+    }
     const map = new Map<string, MediaAsset[]>();
     for (const asset of filtered) {
-      const key = deriveProductGroup(asset);
+      const key = deriveProductGroup(asset, productIndex);
       const list = map.get(key) || [];
       list.push(asset);
       map.set(key, list);
@@ -100,7 +188,8 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         if (k.startsWith('#B')) return 4;
         if (k.startsWith('#S')) return 5;
         if (k.startsWith('Products')) return 8;
-        return 9;
+        if (k.startsWith('Folder')) return 9;
+        return 0; // named product groups first-ish by title
       };
       const ra = rank(a);
       const rb = rank(b);
@@ -108,21 +197,64 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
       return a.localeCompare(b, undefined, { numeric: true });
     });
     return keys.map((key) => ({ key, label: key, items: map.get(key)! }));
-  }, [filtered, groupByProduct]);
+  }, [filtered, effectiveGroupByProduct, productIndex]);
+
+  const flatItems = useMemo(
+    () =>
+      groupedFiltered.flatMap((g) =>
+        g.items.map((item) => ({ groupKey: g.key, groupLabel: g.label, item }))
+      ),
+    [groupedFiltered]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(flatItems.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  const pageSlice = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return flatItems.slice(start, start + pageSize);
+  }, [flatItems, safePage, pageSize]);
+
+  const pageGroups = useMemo(() => {
+    if (!effectiveGroupByProduct) {
+      return [
+        {
+          key: 'all',
+          label: 'All',
+          items: pageSlice.map((x) => x.item),
+        },
+      ];
+    }
+    const map = new Map<string, { label: string; items: MediaAsset[] }>();
+    for (const row of pageSlice) {
+      const cur = map.get(row.groupKey) || { label: row.groupLabel, items: [] };
+      cur.items.push(row.item);
+      map.set(row.groupKey, cur);
+    }
+    return [...map.entries()].map(([key, v]) => ({
+      key,
+      label: v.label,
+      items: v.items,
+    }));
+  }, [pageSlice, effectiveGroupByProduct]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedFolder, search, pageSize, effectiveGroupByProduct]);
 
   const activeAsset = useMemo(
     () => media.find((m) => m.id === selectedId) || filtered[0] || null,
     [media, selectedId, filtered]
   );
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (activeAsset) {
       setEditAlt(activeAsset.alt_text);
       setEditCaption(activeAsset.caption);
     }
   }, [activeAsset?.id]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (selectedAssetId != null) setSelectedId(selectedAssetId);
   }, [selectedAssetId]);
 
@@ -139,9 +271,18 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
     );
   };
 
+  const goToPage = (next: number) => {
+    setPage(Math.min(totalPages, Math.max(1, next)));
+    gridTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const handleBulkDeleteMedia = async () => {
     if (selectedIds.length === 0 || bulkDeleting) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected media file(s)? This cannot be undone.`)) {
+    if (
+      !window.confirm(
+        `Delete ${selectedIds.length} selected media file(s)? This cannot be undone.`
+      )
+    ) {
       return;
     }
     setBulkDeleting(true);
@@ -261,8 +402,12 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
     setTimeout(() => setCopiedId(null), 1500);
   };
 
-  const allFilteredSelected =
-    filtered.length > 0 && filtered.every((m) => selectedIds.includes(m.id));
+  const pageIds = pageSlice.map((x) => x.item.id);
+  const allPageSelected =
+    pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
+  const rangeStart = flatItems.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(flatItems.length, safePage * pageSize);
 
   return (
     <div className="space-y-5">
@@ -289,7 +434,8 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
               WordPress-Style Media Library · Drag & Drop JPG, PNG, WebP (max 8MB)
             </div>
             <div className="text-[11px] text-neutral-500">
-              Files are stored cleanly on the Node.js server and ready for products, hero sliders, and lookbooks.
+              Files are stored cleanly on the Node.js server and ready for products, hero sliders, and
+              lookbooks.
             </div>
           </div>
         </div>
@@ -331,7 +477,9 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>
       )}
       {bulkFeedback && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{bulkFeedback}</div>
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+          {bulkFeedback}
+        </div>
       )}
 
       {/* Filter & Search Toolbar */}
@@ -341,7 +489,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
             <button
               key={f}
               type="button"
-              onClick={() => setSelectedFolder(f)}
+              onClick={() => {
+                setSelectedFolder(f);
+                if (f === 'products') setGroupByProduct(true);
+              }}
               className={`px-3 py-1.5 text-xs rounded-md capitalize transition-colors cursor-pointer ${
                 selectedFolder === f
                   ? 'bg-white text-[#1A1A1A] font-medium shadow-sm'
@@ -356,14 +507,22 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setGroupByProduct((v) => !v)}
+            onClick={() => {
+              if (selectedFolder === 'products') return;
+              setGroupByProduct((v) => !v);
+            }}
+            title={
+              selectedFolder === 'products'
+                ? 'Products folder always groups by product'
+                : 'Toggle product grouping'
+            }
             className={`px-3 py-1.5 text-xs border transition-colors cursor-pointer ${
-              groupByProduct
+              effectiveGroupByProduct
                 ? 'bg-[#142B4E] text-white border-[#142B4E]'
                 : 'bg-white text-[#142B4E] border-neutral-300 hover:border-[#142B4E]'
-            }`}
+            } ${selectedFolder === 'products' ? 'opacity-90' : ''}`}
           >
-            {groupByProduct ? 'Grouped by product' : 'Flat grid'}
+            {effectiveGroupByProduct ? 'Grouped by product' : 'Flat grid'}
           </button>
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -371,7 +530,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search media or #L62 / #F97..."
+              placeholder="Search media or #L62 / product…"
               className="w-full pl-8 pr-3 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
             />
           </div>
@@ -387,17 +546,20 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-[#142B4E]">
             <input
               type="checkbox"
-              checked={allFilteredSelected}
+              checked={allPageSelected}
               onChange={(e) => {
                 if (e.target.checked) {
-                  setSelectedIds((prev) => Array.from(new Set([...prev, ...filtered.map((m) => m.id)])));
+                  setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
                 } else {
-                  const visSet = new Set(filtered.map((m) => m.id));
-                  setSelectedIds((prev) => prev.filter((id) => !visSet.has(id)));
+                  const pageSet = new Set(pageIds);
+                  setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
                 }
               }}
             />
-            <span>Select All Visible ({filtered.length})</span>
+            <span>
+              Select page ({pageIds.length}
+              {filtered.length !== pageIds.length ? ` of ${filtered.length}` : ''})
+            </span>
           </label>
           {selectedIds.length > 0 && (
             <button
@@ -418,12 +580,15 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 disabled:bg-neutral-300 text-white text-[11px] uppercase tracking-wider font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>{bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedIds.length})`}</span>
+          <span>
+            {bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedIds.length})`}
+          </span>
         </button>
       </div>
 
-      {/* Main Media Grid + Attachment Inspector Split */}
+      {/* Main Media Grid + Sticky Attachment Inspector */}
       <div
+        ref={gridTopRef}
         className={`grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ${
           pickerMode ? 'max-h-[58vh]' : ''
         }`}
@@ -433,14 +598,16 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
             pickerMode ? 'overflow-y-auto max-h-[58vh] pr-1' : ''
           }`}
         >
-          {groupedFiltered.map((group) => (
+          {pageGroups.map((group) => (
             <div key={group.key} className="space-y-2">
-              {groupByProduct && (
-                <div className="flex items-center justify-between gap-2 sticky top-0 z-[1] bg-white/95 backdrop-blur-sm py-1 border-b border-neutral-200">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+              {effectiveGroupByProduct && (
+                <div className="flex items-center justify-between gap-2 sticky top-0 z-[1] bg-white/95 backdrop-blur-sm py-1.5 border-b border-neutral-200">
+                  <div className="text-xs font-semibold tracking-wide text-[#142B4E] truncate">
                     {group.label}
                   </div>
-                  <div className="text-[10px] text-neutral-500">{group.items.length} file(s)</div>
+                  <div className="text-[10px] text-neutral-500 shrink-0">
+                    {group.items.length} on page
+                  </div>
                 </div>
               )}
               <div
@@ -451,6 +618,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                 {group.items.map((asset) => {
                   const isSelected = activeAsset?.id === asset.id;
                   const isChecked = selectedIds.includes(asset.id);
+                  const groupLabel = deriveProductGroup(asset, productIndex);
                   return (
                     <div
                       key={asset.id}
@@ -458,8 +626,8 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                         isSelected
                           ? 'border-[#142B4E] ring-2 ring-[#142B4E]/30'
                           : isChecked
-                          ? 'border-red-400 ring-1 ring-red-300'
-                          : 'border-neutral-200 hover:border-neutral-400'
+                            ? 'border-red-400 ring-1 ring-red-300'
+                            : 'border-neutral-200 hover:border-neutral-400'
                       }`}
                     >
                       <label
@@ -502,9 +670,11 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                           <div className="text-[11px] font-medium truncate text-[#1A1A1A]">
                             {asset.original_name}
                           </div>
-                          <div className="text-[10px] font-mono-tabular text-neutral-500 flex justify-between gap-1">
-                            <span className="truncate">{deriveProductGroup(asset)}</span>
-                            <span className="shrink-0">
+                          <div className="text-[10px] text-neutral-500 flex justify-between gap-1">
+                            <span className="truncate" title={groupLabel}>
+                              {groupLabel}
+                            </span>
+                            <span className="shrink-0 font-mono-tabular">
                               {Math.max(1, Math.round(asset.size_bytes / 1024))} KB
                             </span>
                           </div>
@@ -519,10 +689,61 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           {filtered.length === 0 && (
             <div className="text-xs text-neutral-500 py-8 text-center">No media matched.</div>
           )}
+
+          {/* Pagination */}
+          {filtered.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-200">
+              <div className="text-[11px] text-neutral-600">
+                Showing {rangeStart}–{rangeEnd} of {flatItems.length}
+                {effectiveGroupByProduct
+                  ? ` · ${groupedFiltered.length} product group(s)`
+                  : ''}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-neutral-600">
+                  <span>Per page</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) =>
+                      setPageSize(Number(e.target.value) as (typeof PAGE_SIZE_OPTIONS)[number])
+                    }
+                    className="px-2 py-1 border border-neutral-300 bg-white text-xs outline-none"
+                  >
+                    {PAGE_SIZE_OPTIONS.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => goToPage(safePage - 1)}
+                  className="px-2.5 py-1.5 border border-neutral-300 bg-white text-xs inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <span className="text-[11px] font-medium text-[#142B4E] min-w-[4.5rem] text-center">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => goToPage(safePage + 1)}
+                  className="px-2.5 py-1.5 border border-neutral-300 bg-white text-xs inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Right Attachment Details Panel */}
-        <aside className="lg:col-span-4 border border-neutral-200 bg-[#FAFAFA] p-4 space-y-4">
+        {/* Right Attachment Details — sticky while grid scrolls */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto border border-neutral-200 bg-[#FAFAFA] p-4 space-y-4 shadow-sm">
           {activeAsset ? (
             <>
               <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
@@ -539,6 +760,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete</span>
                 </button>
+              </div>
+
+              <div className="text-[11px] font-medium text-[#142B4E] truncate" title={deriveProductGroup(activeAsset, productIndex)}>
+                {deriveProductGroup(activeAsset, productIndex)}
               </div>
 
               <div className="aspect-[4/3] bg-[#E6E6E6] overflow-hidden border border-neutral-200">
@@ -562,7 +787,9 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
               </div>
 
               <div className="text-[11px] font-mono-tabular text-neutral-600 space-y-0.5">
-                <div className="truncate font-medium text-[#1A1A1A]">{activeAsset.original_name}</div>
+                <div className="truncate font-medium text-[#1A1A1A]">
+                  {activeAsset.original_name}
+                </div>
                 <div>
                   {activeAsset.mime_type} · {activeAsset.width}×{activeAsset.height} ·{' '}
                   {Math.max(1, Math.round(activeAsset.size_bytes / 1024))} KB

@@ -26,6 +26,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Menu,
   Package,
   Plus,
   RefreshCw,
@@ -167,6 +168,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Dashboard Data
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [adminNavOpen, setAdminNavOpen] = useState(false);
   const [reportsLastUpdatedAt, setReportsLastUpdatedAt] = useState<string | null>(null);
   const [chartMetric, setChartMetric] = useState<'revenue' | 'orders'>('revenue');
   const [hoveredChartIdx, setHoveredChartIdx] = useState<number | null>(null);
@@ -1883,58 +1885,115 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ? chartCoords[hoveredChartIdx]
       : chartCoords[chartCoords.length - 1] || null;
 
+  const renderAdminNav = (opts?: { onNavigate?: () => void }) => (
+    <>
+      <div className="pb-4 border-b border-neutral-200 shrink-0">
+        <div className="text-[11px] uppercase tracking-wider text-neutral-500">
+          Signed in as {authUser.role.toUpperCase()}
+        </div>
+        <div className="text-sm font-semibold text-[#1A1A1A] mt-0.5 truncate">
+          {authUser.name}
+        </div>
+        <div className="text-[11px] text-neutral-500 truncate">{authUser.email}</div>
+      </div>
+
+      <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
+        {visibleNavTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              setActiveTab(tab.id);
+              onTabChange?.(tab.id);
+              if (tab.id === 'orders') markOrdersSeen();
+              opts?.onNavigate?.();
+            }}
+            className={`w-full px-3 py-2 text-xs flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+              safeActiveTab === tab.id
+                ? 'bg-[#142B4E] text-white font-medium'
+                : 'text-neutral-700 hover:bg-neutral-200/60'
+            }`}
+          >
+            {tab.icon}
+            <span className="flex-1">{tab.label}</span>
+            {tab.id === 'orders' && newOrderCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C45C26] text-white text-[10px] font-semibold leading-[18px] text-center">
+                {newOrderCount > 9 ? '9+' : newOrderCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <button
+        type="button"
+        onClick={() => {
+          handleLogout();
+          opts?.onNavigate?.();
+        }}
+        className="w-full mt-4 shrink-0 px-3 py-2 border border-neutral-300 text-xs text-neutral-700 hover:bg-white flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <LogOut className="w-3.5 h-3.5" />
+        <span>Sign Out</span>
+      </button>
+    </>
+  );
+
   return (
     <div className="min-h-screen bg-[#F5F7FA]">
       {renderAdminTopBar(authUser)}
-      <main className="py-6 pb-16 max-w-[1440px] mx-auto px-4 sm:px-8">
-        <div className="flex flex-col lg:flex-row gap-8 items-start">
-        {/* Left Sidebar (240px) */}
-        <aside className="w-full lg:w-60 shrink-0 border border-neutral-200 bg-[#FAFAFA] p-4 space-y-6">
-          <div className="pb-4 border-b border-neutral-200">
-            <div className="text-[11px] uppercase tracking-wider text-neutral-500">
-              Signed in as {authUser.role.toUpperCase()}
-            </div>
-            <div className="text-sm font-semibold text-[#1A1A1A] mt-0.5 truncate">
-              {authUser.name}
-            </div>
-            <div className="text-[11px] text-neutral-500 truncate">{authUser.email}</div>
-          </div>
 
-          <nav className="space-y-1">
-            {visibleNavTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    onTabChange?.(tab.id);
-                    if (tab.id === 'orders') markOrdersSeen();
-                  }}
-                  className={`w-full px-3 py-2 text-xs flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
-                    safeActiveTab === tab.id
-                      ? 'bg-[#142B4E] text-white font-medium'
-                      : 'text-neutral-700 hover:bg-neutral-200/60'
-                  }`}
-                >
-                  {tab.icon}
-                  <span className="flex-1">{tab.label}</span>
-                  {tab.id === 'orders' && newOrderCount > 0 && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C45C26] text-white text-[10px] font-semibold leading-[18px] text-center">
-                      {newOrderCount > 9 ? '9+' : newOrderCount}
-                    </span>
-                  )}
-                </button>
-              ))}
-          </nav>
-
+      {/* Mobile sticky admin nav trigger */}
+      <div className="lg:hidden sticky top-14 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur-sm">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-11 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={handleLogout}
-            className="w-full px-3 py-2 border border-neutral-300 text-xs text-neutral-700 hover:bg-white flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => setAdminNavOpen(true)}
+            className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[#142B4E] border border-neutral-300 bg-white cursor-pointer"
+            aria-label="Open admin menu"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
+            <Menu className="w-4 h-4" />
+            <span>Admin menu</span>
           </button>
+          <div className="text-[11px] text-neutral-600 truncate font-medium">
+            {visibleNavTabs.find((t) => t.id === safeActiveTab)?.label || 'Overview'}
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile drawer sidebar */}
+      {adminNavOpen && (
+        <div className="lg:hidden fixed inset-0 z-40">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/45 cursor-pointer"
+            aria-label="Close admin menu"
+            onClick={() => setAdminNavOpen(false)}
+          />
+          <aside className="absolute left-0 top-0 h-full w-[min(288px,88vw)] bg-[#FAFAFA] border-r border-neutral-200 shadow-xl flex flex-col p-4">
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+                Navigation
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdminNavOpen(false)}
+                className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {renderAdminNav({ onNavigate: () => setAdminNavOpen(false) })}
+          </aside>
+        </div>
+      )}
+
+      <main className="py-6 pb-16 max-w-[1440px] mx-auto px-4 sm:px-8">
+        <div className="flex flex-col lg:flex-row gap-8 items-start">
+        {/* Desktop sticky left sidebar */}
+        <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 sticky top-20 self-start max-h-[calc(100vh-5.5rem)] overflow-hidden border border-neutral-200 bg-[#FAFAFA] p-4">
+          {renderAdminNav()}
         </aside>
 
         {/* Main Workspace */}
@@ -3605,7 +3664,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {mediaSyncMsg}
                 </div>
               )}
-              <MediaLibraryPanel authToken={authToken} media={media} onRefresh={loadAdminData} />
+              <MediaLibraryPanel
+                authToken={authToken}
+                media={media}
+                products={products}
+                onRefresh={loadAdminData}
+              />
             </div>
           )}
 
@@ -5395,6 +5459,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <MediaLibraryPanel
                 authToken={authToken}
                 media={media}
+                products={products}
                 pickerMode
                 showStickyBar={false}
                 selectedAssetId={mediaPickerPreview?.id ?? null}
