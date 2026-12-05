@@ -89,6 +89,7 @@ export interface RegionCopy {
     quickJumpFitSize: string;
     quickJumpCollar: string;
     quickJumpCuff: string;
+    quickJumpTailoring: string;
     pleaseComplete: string;
     skuLabel: string;
     defaultBadge: string;
@@ -330,6 +331,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       quickJumpFitSize: 'Fit & Size',
       quickJumpCollar: 'Collar',
       quickJumpCuff: 'Cuff',
+      quickJumpTailoring: 'Tailoring',
       pleaseComplete: 'Please complete',
       skuLabel: 'SKU',
       defaultBadge: 'Default',
@@ -684,6 +686,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       quickJumpFitSize: 'Passform og størrelse',
       quickJumpCollar: 'Krage',
       quickJumpCuff: 'Mansjett',
+      quickJumpTailoring: 'Skreddersøm',
       pleaseComplete: 'Vennligst fullfør',
       skuLabel: 'SKU',
       defaultBadge: 'Standard',
@@ -1011,6 +1014,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       quickJumpFitSize: 'Vestibilità e taglia',
       quickJumpCollar: 'Colletto',
       quickJumpCuff: 'Polsino',
+      quickJumpTailoring: 'Sartoria',
       pleaseComplete: 'Completare',
       skuLabel: 'SKU',
       defaultBadge: 'Predefinito',
@@ -1306,6 +1310,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       quickJumpFitSize: 'Phom & kích cỡ',
       quickJumpCollar: 'Cổ áo',
       quickJumpCuff: 'Măng sét',
+      quickJumpTailoring: 'May đo',
       pleaseComplete: 'Vui lòng hoàn tất',
       skuLabel: 'SKU',
       defaultBadge: 'Mặc định',

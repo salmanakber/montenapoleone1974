@@ -125,6 +125,7 @@ import {
 dotenv.config();
 initializeDatabase();
 repairInflatedNokImportPrices();
+syncFabricCloseupsIntoMedia();
 repairGalleryFabricSlots();
 
 /** Fix Woo imports that treated NOK list prices as USD (→ ~10× NOK / wrong EN/IT/VN). Idempotent. */
@@ -191,29 +192,112 @@ function repairInflatedNokImportPrices(): void {
   );
 }
 
-/** Map F## article codes → committed fabric close-up URLs under /media/fabric-closeups. */
+/**
+ * Ensure every committed fabric-closeup file has a media-library row (grouped by #F/#L/#OX).
+ * Idempotent — skips URLs / filenames already present.
+ */
+function syncFabricCloseupsIntoMedia(): void {
+  const dir = path.resolve(process.cwd(), 'public', 'media', 'fabric-closeups');
+  if (!fs.existsSync(dir)) return;
+  const existing = new Set(
+    (
+      db
+        .prepare('SELECT url, filename, original_name FROM media')
+        .all() as Array<{ url: string; filename: string; original_name: string }>
+    ).flatMap((r) => [
+      String(r.url || ''),
+      path.basename(String(r.url || '').split('?')[0]).toLowerCase(),
+      String(r.filename || '').toLowerCase(),
+      String(r.original_name || '').toLowerCase(),
+    ])
+  );
+  const insert = db.prepare(
+    `INSERT INTO media (filename, original_name, url, mime_type, size_bytes, width, height, folder, alt_text, caption, uploaded_by)
+     VALUES (?, ?, ?, ?, ?, 1200, 1200, 'products', ?, ?, 'system-fabric-sync')`
+  );
+  let added = 0;
+  const tx = db.transaction(() => {
+    for (const file of fs.readdirSync(dir)) {
+      const m = String(file)
+        .toLowerCase()
+        .match(/^fabric-closeup-((?:f|l|ox)\d+)-/);
+      if (!m) continue;
+      const url = `/media/fabric-closeups/${file}`;
+      const base = file.toLowerCase();
+      if (existing.has(url) || existing.has(base)) continue;
+      const full = path.join(dir, file);
+      let size = 0;
+      try {
+        size = fs.statSync(full).size;
+      } catch {
+        continue;
+      }
+      const code = m[1].toUpperCase();
+      const ext = path.extname(file).toLowerCase();
+      const mime =
+        ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      const original = `#${code}${ext === '.png' ? '.png' : '.JPG'}`;
+      insert.run(
+        file,
+        original,
+        url,
+        mime,
+        size,
+        `${original.replace(ext === '.png' ? '.png' : '.JPG', '')} fabric close-up`,
+        `Product group #${code} · fabric Slot 05`
+      );
+      existing.add(url);
+      existing.add(base);
+      added++;
+    }
+  });
+  tx();
+  if (added > 0) {
+    console.log(`[repair] Synced ${added} fabric close-up(s) into media library`);
+  }
+}
+
+/** Map F## / L## / OX## article codes → committed fabric close-up URLs under /media/fabric-closeups. */
 function loadFabricCloseupMediaMap(): Map<string, string> {
   const map = new Map<string, string>();
   const dir = path.resolve(process.cwd(), 'public', 'media', 'fabric-closeups');
   if (!fs.existsSync(dir)) return map;
   for (const file of fs.readdirSync(dir)) {
-    const m = String(file).toLowerCase().match(/^fabric-closeup-(f\d+)-/);
+    const m = String(file)
+      .toLowerCase()
+      .match(/^fabric-closeup-((?:f|l|ox)\d+)-/);
     if (!m) continue;
     map.set(m[1], `/media/fabric-closeups/${file}`);
   }
   return map;
 }
 
-/** Prefer the longest F## match from SKU/slug (e.g. f97 over f9). */
-function extractFabricArticleCode(sku: string, slug: string): string | null {
-  const hay = `${sku} ${slug}`.toLowerCase();
-  const matches = [...hay.matchAll(/(?:^|[^a-z0-9])f0*(\d{1,3})(?=[^a-z0-9]|$)/g)];
-  if (matches.length === 0) return null;
-  let best = matches[0][1];
-  for (const m of matches) {
-    if (m[1].length > best.length || Number(m[1]) > Number(best)) best = m[1];
+/** Prefer the strongest F## / L## / OX## match from SKU/slug/title (e.g. f97 over f9, l62 over l6). */
+function extractFabricArticleCode(sku: string, slug: string, title = ''): string | null {
+  const hay = `${sku} ${slug} ${title}`.toLowerCase();
+  const patterns: Array<{ re: RegExp; prefix: string }> = [
+    { re: /(?:^|[^a-z0-9])f0*(\d{1,3})(?=[^a-z0-9]|$)/g, prefix: 'f' },
+    { re: /(?:^|[^a-z0-9])l0*(\d{1,3})(?=[^a-z0-9]|$)/g, prefix: 'l' },
+    { re: /(?:^|[^a-z0-9])ox0*(\d{1,3})(?=[^a-z0-9]|$)/g, prefix: 'ox' },
+  ];
+  type Hit = { prefix: string; num: string };
+  const hits: Hit[] = [];
+  for (const { re, prefix } of patterns) {
+    for (const m of hay.matchAll(re)) {
+      hits.push({ prefix, num: m[1] });
+    }
   }
-  return `f${Number(best)}`;
+  if (hits.length === 0) return null;
+  // Prefer linen/oxford codes when present in title (#L / #OX), else longest F number.
+  const linen = hits.filter((h) => h.prefix === 'l');
+  const oxford = hits.filter((h) => h.prefix === 'ox');
+  const cotton = hits.filter((h) => h.prefix === 'f');
+  const pool = linen.length ? linen : oxford.length ? oxford : cotton;
+  let best = pool[0];
+  for (const h of pool) {
+    if (h.num.length > best.num.length || Number(h.num) > Number(best.num)) best = h;
+  }
+  return `${best.prefix}${Number(best.num)}`;
 }
 
 /**
@@ -223,13 +307,23 @@ function extractFabricArticleCode(sku: string, slug: string): string | null {
 function repairGalleryFabricSlots(): void {
   const fabricMedia = loadFabricCloseupMediaMap();
   const rows = db
-    .prepare('SELECT id, sku, slug, primary_image, gallery_json FROM products')
+    .prepare(
+      `SELECT p.id, p.sku, p.slug, p.primary_image, p.gallery_json,
+              COALESCE((
+                SELECT pl.title FROM product_localizations pl
+                WHERE pl.product_id = p.id
+                ORDER BY CASE pl.region_code WHEN 'en' THEN 0 WHEN 'no' THEN 1 ELSE 2 END
+                LIMIT 1
+              ), '') AS title
+       FROM products p`
+    )
     .all() as Array<{
     id: number;
     sku: string;
     slug: string;
     primary_image: string;
     gallery_json: string;
+    title: string;
   }>;
   const update = db.prepare('UPDATE products SET primary_image = ?, gallery_json = ? WHERE id = ?');
   let fixed = 0;
@@ -252,7 +346,7 @@ function repairGalleryFabricSlots(): void {
         const u = gallery[i];
         if (!u || !isFabricCloseupUrl(u)) continue;
         const file = u.split('?')[0].split('/').pop()?.toLowerCase() || '';
-        const m = file.match(/^(fabric-closeup-(f\d+)-.+)$/);
+        const m = file.match(/^(fabric-closeup-((?:f|l|ox)\d+)-.+)$/);
         const rewritten =
           (m && fabricMedia.get(m[2])) ||
           (m ? `/media/fabric-closeups/${m[1]}` : u);
@@ -260,7 +354,7 @@ function repairGalleryFabricSlots(): void {
         if (i !== FABRIC_CLOSEUP_SLOT_INDEX) gallery[i] = '';
       }
 
-      const code = extractFabricArticleCode(row.sku, row.slug);
+      const code = extractFabricArticleCode(row.sku, row.slug, row.title);
       const mediaUrl = code ? fabricMedia.get(code) : undefined;
       const nextFabric = mediaUrl || foundFabric || gallery[FABRIC_CLOSEUP_SLOT_INDEX] || '';
       if (nextFabric && isFabricCloseupUrl(nextFabric)) {
@@ -5501,7 +5595,8 @@ app.post('/api/admin/import/woocommerce', requireStaffOrOwner, async (req: Authe
       const fabricMedia = loadFabricCloseupMediaMap();
       const fabricCode = extractFabricArticleCode(
         String(row.sku || ''),
-        String(row.name || row.sku || '')
+        String(row.slug || row.name || row.sku || ''),
+        String(row.name || '')
       );
       if (fabricCode && fabricMedia.has(fabricCode)) {
         packed[FABRIC_CLOSEUP_SLOT_INDEX] = fabricMedia.get(fabricCode)!;

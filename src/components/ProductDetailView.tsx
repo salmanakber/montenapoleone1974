@@ -855,10 +855,19 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="text-base sm:text-lg font-medium uppercase tracking-wide text-[#1A1A1A]">
+              {/* Live site: Figtree 16px / weight 300 / #989797 / uppercase */}
+              <h1
+                className="text-[16px] font-light uppercase text-[#989797] leading-[1.35]"
+                style={{ fontFamily: 'Figtree, serif' }}
+              >
                 {product.title}
               </h1>
-              <p className="text-xs text-neutral-500 mt-0.5">{product.fabric_spec}</p>
+              <p
+                className="text-[13px] font-light mt-0.5"
+                style={{ fontFamily: 'Figtree, serif', color: 'rgba(123, 122, 122, 0.78)' }}
+              >
+                {product.fabric_spec}
+              </p>
               <button
                 type="button"
                 onClick={() => setReviewsModalOpen(true)}
@@ -911,12 +920,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </button>
           </div>
 
-          {/* Smooth Quick-Jump Anchor Bar */}
-          <div className="hidden md:flex flex-wrap gap-1.5 text-[11px] pt-0.5">
+          {/* Smooth Quick-Jump Anchor Bar — fill available width (client: buttons too small / empty right space) */}
+          <div className="flex gap-2 text-[13px] pt-1 w-full">
             <button
               type="button"
               onClick={() => scrollToSection(fitSectionRef)}
-              className="px-2 py-1 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer"
+              className="flex-1 min-w-0 px-3 py-2.5 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer text-center font-medium"
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               {copy.pdp.quickJumpFitSize}
             </button>
@@ -926,7 +936,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 setCollarOpen(true);
                 scrollToSection(collarSectionRef);
               }}
-              className="px-2 py-1 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer"
+              className="flex-1 min-w-0 px-3 py-2.5 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer text-center font-medium"
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               {copy.pdp.quickJumpCollar}
             </button>
@@ -936,7 +947,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 setCuffOpen(true);
                 scrollToSection(cuffSectionRef);
               }}
-              className="px-2 py-1 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer"
+              className="flex-1 min-w-0 px-3 py-2.5 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer text-center font-medium"
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               {copy.pdp.quickJumpCuff}
             </button>
@@ -946,19 +958,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 setTailoringOpen(true);
                 scrollToSection(tailoringSectionRef);
               }}
-              className="px-2 py-1 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer"
+              className="flex-1 min-w-0 px-3 py-2.5 bg-[#F5F5F5] hover:bg-[#142B4E] hover:text-white border border-black/10 transition-colors cursor-pointer text-center font-medium"
+              style={{ fontFamily: 'Figtree, serif' }}
             >
-              {copy.pdp.tailoringOptional.split(' ')[0]}
+              {copy.pdp.quickJumpTailoring}
             </button>
           </div>
 
           <div className="flex items-center justify-between border-y border-black/10 py-2.5 md:py-3 gap-3">
             <div className="min-w-0">
               <div className="flex items-baseline gap-2.5">
-                {/* Match live montenapoleone1974.com PDP: Figtree 20px / weight 300 / #77a464 */}
+                {/* Match live montenapoleone1974.com PDP: Figtree 18px / weight 300 / #77a464 */}
                 <span
-                  className="text-[20px] sm:text-[20px] font-light text-[#77a464] leading-none"
-                  style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                  className="text-[18px] font-light text-[#77a464] leading-none"
+                  style={{ fontFamily: 'Figtree, serif' }}
                   data-testid="pdp-live-price"
                 >
                   {formatRegionalPrice(finalDisplayPrice, region.code)}
@@ -966,7 +979,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 {product.compare_at_price && tailoringSurcharge === 0 && variantInfo.price === product.price && (
                   <span
                     className="text-sm font-light line-through text-neutral-400"
-                    style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                    style={{ fontFamily: 'Figtree, serif' }}
                   >
                     {formatRegionalPrice(product.compare_at_price, region.code)}
                   </span>
@@ -974,8 +987,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               </div>
               {tailoringSurcharge > 0 && (
                 <div
-                  className="text-[11px] text-[#5E7461] font-medium mt-1"
-                  style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+                  className="text-[12px] text-[#5E7461] font-normal mt-1"
+                  style={{ fontFamily: 'Figtree, serif' }}
                 >
                   Includes +{formatRegionalPrice(tailoringSurcharge, region.code)} bespoke tailoring
                 </div>
@@ -986,7 +999,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               className={`px-2.5 py-2 text-[12px] sm:text-[14px] uppercase tracking-wide font-light text-white shrink-0 ${
                 stockState === 'out_of_stock' ? 'bg-neutral-600' : 'bg-[#77a464]'
               }`}
-              style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               {stockState === 'out_of_stock'
                 ? copy.pdp.outOfStock
@@ -996,17 +1009,21 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </span>
           </div>
 
-          {/* Expandable Description with "Read more..." */}
-          <div className="text-xs leading-relaxed text-neutral-600">
+          {/* Expandable Description — live site: ~13px / weight 100 / rgba(123,122,122,0.78) */}
+          <div
+            className="text-[13px] leading-[1.45] font-thin"
+            style={{ fontFamily: 'Figtree, serif', color: 'rgba(123, 122, 122, 0.78)' }}
+          >
             <p className={descExpanded ? '' : 'line-clamp-3'}>{product.description}</p>
             <button
               type="button"
               onClick={() => setDescExpanded((prev) => !prev)}
-              className="mt-1 text-xs font-medium text-[#1A1A1A] hover:underline cursor-pointer"
+              className="mt-1 text-[13px] font-normal text-[#1A1A1A] hover:underline cursor-pointer"
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               {descExpanded ? copy.pdp.showLess : copy.pdp.readMore}
             </button>
-            <div className="text-[11px] text-neutral-500 mt-1">{product.delivery_note}</div>
+            <div className="text-[12px] text-neutral-500 mt-1">{product.delivery_note}</div>
           </div>
 
           {/* Return Form & Size Guide Pill Buttons */}
@@ -1043,11 +1060,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               className="w-full px-4 py-3 border border-black/15 hover:border-black/40 bg-white flex items-center justify-between text-left transition-colors cursor-pointer"
             >
               <div>
-                <span className="text-xs font-medium text-[#1A1A1A]">
+                <span
+                  className="text-[16px] font-normal text-black"
+                  style={{ fontFamily: 'Figtree, serif' }}
+                >
                   <span className="text-red-600 mr-1">*</span>
                   {copy.pdp.fitAndSizeRequired.replace('* ', '')}
                 </span>
-                <div className="text-[11px] text-neutral-500 mt-0.5 font-mono-tabular">
+                <div
+                  className="text-[14px] text-[#666666] mt-0.5"
+                  style={{ fontFamily: 'Figtree, serif' }}
+                >
                   {fit.toUpperCase()} · {size}
                 </div>
               </div>
@@ -1064,14 +1087,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+                    <span
+                      className="text-[16px] font-normal text-black"
+                      style={{ fontFamily: 'Figtree, serif' }}
+                    >
                       {copy.pdp.chooseCollar.replace(/\s*\(.*?\)\s*$/, '')}
                     </span>
                     <span className="text-[9px] uppercase tracking-wider text-neutral-500 border border-neutral-200 px-1.5 py-0.5">
                       {copy.pdp.optionalBadge}
                     </span>
                   </div>
-                  <div className="text-[11px] text-neutral-600 mt-1 truncate">{collar}</div>
+                  <div
+                    className="text-[14px] text-[#666666] mt-1 truncate"
+                    style={{ fontFamily: 'Figtree, serif' }}
+                  >
+                    {collar}
+                  </div>
                 </div>
                 <ChevronDown
                   className={`w-4 h-4 text-neutral-500 transition-transform shrink-0 ${
@@ -1144,14 +1175,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+                    <span
+                      className="text-[16px] font-normal text-black"
+                      style={{ fontFamily: 'Figtree, serif' }}
+                    >
                       {copy.pdp.chooseCuff.replace(/\s*\(.*?\)\s*$/, '')}
                     </span>
                     <span className="text-[9px] uppercase tracking-wider text-neutral-500 border border-neutral-200 px-1.5 py-0.5">
                       {copy.pdp.optionalBadge}
                     </span>
                   </div>
-                  <div className="text-[11px] text-neutral-600 mt-1 truncate">{cuff}</div>
+                  <div
+                    className="text-[14px] text-[#666666] mt-1 truncate"
+                    style={{ fontFamily: 'Figtree, serif' }}
+                  >
+                    {cuff}
+                  </div>
                 </div>
                 <ChevronDown
                   className={`w-4 h-4 text-neutral-500 transition-transform shrink-0 ${
@@ -1261,7 +1300,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 className="w-full px-4 py-3.5 bg-[#F0F0F0] hover:bg-[#E8E8E8] text-[#1A1A1A] flex items-center justify-between text-left transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+                  <span
+                    className="text-[16px] font-normal text-black"
+                    style={{ fontFamily: 'Figtree, serif' }}
+                  >
                     {copy.pdp.tailoringOptional.replace(/\s*\(.*?\)\s*$/, '')}
                   </span>
                   <span className="text-[9px] uppercase tracking-wider text-neutral-500 border border-neutral-300 px-1.5 py-0.5 bg-white">
@@ -1315,13 +1357,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                                 })
                               }
                             />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-[13px] text-[#1A1A1A] leading-tight">
+                            <div className="min-w-0" style={{ fontFamily: 'Figtree, serif' }}>
+                              {/* Live: Figtree 16px / 600 / #333 */}
+                              <div className="font-semibold text-[16px] text-[#333333] leading-tight">
                                 {zone.label}
                               </div>
-                              <div className="text-[11px] text-neutral-600 mt-0.5 font-mono-tabular">
+                              <div className="text-[14px] text-[#666666] mt-0.5">
                                 {copy.pdp.chooseFitSizeHint} ·{' '}
-                                <span className="font-semibold text-[#1A1A1A]">
+                                <span className="font-semibold text-[#333333]">
                                   {zone.baseCm} cm
                                 </span>
                                 {isModified && (
@@ -1340,11 +1383,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                                     cm: adjustedCm,
                                   })
                                 }
-                                className="text-[10px] text-[#142B4E] hover:underline mt-0.5 cursor-pointer"
+                                className="text-[13px] text-[#142B4E] hover:underline mt-0.5 cursor-pointer"
                               >
                                 {copy.pdp.viewMeasurementDiagram}
                               </button>
-                              <div className="text-[11px] font-medium text-[#2E7D32] mt-0.5">
+                              {/* Live: Figtree 14px / #4CAF50 */}
+                              <div className="text-[14px] font-normal text-[#4CAF50] mt-0.5">
                                 {zone.isPaid
                                   ? formatRegionalPrice(unitSurcharge, region.code)
                                   : copy.pdp.freeOfCharge}

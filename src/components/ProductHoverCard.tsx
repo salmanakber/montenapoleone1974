@@ -208,7 +208,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
             <div
               className="mt-0.5 flex items-center gap-2"
               data-testid={`card-price-${product.sku}`}
-              style={{ fontFamily: 'Figtree, Rubik, sans-serif' }}
+              style={{ fontFamily: 'Figtree, serif' }}
             >
               <span className="text-[15px] font-light text-[#77a464]">
                 {formatRegionalPrice(product.price, regionCode)}

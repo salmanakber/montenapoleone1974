@@ -24,6 +24,18 @@ const FOLDERS: Array<MediaAsset['folder'] | 'all'> = [
   'uploads',
 ];
 
+/** Derive product article group from filename / caption / URL (e.g. #L62, #F97, OX4). */
+function deriveProductGroup(asset: MediaAsset): string {
+  const hay = `${asset.original_name} ${asset.alt_text} ${asset.caption} ${asset.filename} ${asset.url}`;
+  const m =
+    hay.match(/#\s*((?:F|L|OX|B|S)\d+)/i) ||
+    hay.match(/(?:^|[^a-z0-9])fabric-closeup-((?:f|l|ox)\d+)/i) ||
+    hay.match(/(?:^|[^a-z0-9])((?:F|L|OX)\d+)(?:[^a-z0-9]|$)/i);
+  if (m) return `#${m[1].toUpperCase()}`;
+  if (asset.folder === 'products') return 'Products (ungrouped)';
+  return `Folder · ${asset.folder}`;
+}
+
 export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   authToken,
   media,
@@ -36,6 +48,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 }) => {
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [groupByProduct, setGroupByProduct] = useState(true);
   const [uploadFolder, setUploadFolder] = useState<MediaAsset['folder']>('uploads');
   const [selectedId, setSelectedId] = useState<number | null>(
     selectedAssetId ?? media[0]?.id ?? null
@@ -59,13 +72,43 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
     return media.filter((m) => {
       if (selectedFolder !== 'all' && m.folder !== selectedFolder) return false;
       if (!q) return true;
+      const group = deriveProductGroup(m).toLowerCase();
       return (
         m.original_name.toLowerCase().includes(q) ||
         m.alt_text.toLowerCase().includes(q) ||
-        m.caption.toLowerCase().includes(q)
+        m.caption.toLowerCase().includes(q) ||
+        group.includes(q) ||
+        m.url.toLowerCase().includes(q)
       );
     });
   }, [media, selectedFolder, search]);
+
+  const groupedFiltered = useMemo(() => {
+    if (!groupByProduct) return [{ key: 'all', label: 'All', items: filtered }];
+    const map = new Map<string, MediaAsset[]>();
+    for (const asset of filtered) {
+      const key = deriveProductGroup(asset);
+      const list = map.get(key) || [];
+      list.push(asset);
+      map.set(key, list);
+    }
+    const keys = [...map.keys()].sort((a, b) => {
+      const rank = (k: string) => {
+        if (k.startsWith('#F')) return 1;
+        if (k.startsWith('#L')) return 2;
+        if (k.startsWith('#OX')) return 3;
+        if (k.startsWith('#B')) return 4;
+        if (k.startsWith('#S')) return 5;
+        if (k.startsWith('Products')) return 8;
+        return 9;
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+    return keys.map((key) => ({ key, label: key, items: map.get(key)! }));
+  }, [filtered, groupByProduct]);
 
   const activeAsset = useMemo(
     () => media.find((m) => m.id === selectedId) || filtered[0] || null,
@@ -310,15 +353,28 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search media..."
-            className="w-full pl-8 pr-3 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setGroupByProduct((v) => !v)}
+            className={`px-3 py-1.5 text-xs border transition-colors cursor-pointer ${
+              groupByProduct
+                ? 'bg-[#142B4E] text-white border-[#142B4E]'
+                : 'bg-white text-[#142B4E] border-neutral-300 hover:border-[#142B4E]'
+            }`}
+          >
+            {groupByProduct ? 'Grouped by product' : 'Flat grid'}
+          </button>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search media or #L62 / #F97..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
+            />
+          </div>
         </div>
       </div>
 
@@ -373,73 +429,96 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         }`}
       >
         <div
-          className={`lg:col-span-8 grid grid-cols-3 sm:grid-cols-4 ${
-            pickerMode ? 'md:grid-cols-5 gap-2 overflow-y-auto max-h-[58vh] pr-1' : 'gap-3'
+          className={`lg:col-span-8 space-y-5 ${
+            pickerMode ? 'overflow-y-auto max-h-[58vh] pr-1' : ''
           }`}
         >
-          {filtered.map((asset) => {
-            const isSelected = activeAsset?.id === asset.id;
-            const isChecked = selectedIds.includes(asset.id);
-            return (
+          {groupedFiltered.map((group) => (
+            <div key={group.key} className="space-y-2">
+              {groupByProduct && (
+                <div className="flex items-center justify-between gap-2 sticky top-0 z-[1] bg-white/95 backdrop-blur-sm py-1 border-b border-neutral-200">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#142B4E]">
+                    {group.label}
+                  </div>
+                  <div className="text-[10px] text-neutral-500">{group.items.length} file(s)</div>
+                </div>
+              )}
               <div
-                key={asset.id}
-                className={`group relative border p-1.5 bg-white transition-all ${
-                  isSelected
-                    ? 'border-[#142B4E] ring-2 ring-[#142B4E]/30'
-                    : isChecked
-                    ? 'border-red-400 ring-1 ring-red-300'
-                    : 'border-neutral-200 hover:border-neutral-400'
+                className={`grid grid-cols-3 sm:grid-cols-4 ${
+                  pickerMode ? 'md:grid-cols-5 gap-2' : 'gap-3'
                 }`}
               >
-                <label
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute top-2.5 left-2.5 z-10 w-5 h-5 bg-white/95 border border-neutral-400 rounded flex items-center justify-center shadow-sm cursor-pointer"
-                  aria-label={`Select ${asset.original_name}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    onChange={() => toggleBulkId(asset.id)}
-                    className="accent-[#142B4E] cursor-pointer"
-                  />
-                </label>
+                {group.items.map((asset) => {
+                  const isSelected = activeAsset?.id === asset.id;
+                  const isChecked = selectedIds.includes(asset.id);
+                  return (
+                    <div
+                      key={asset.id}
+                      className={`group relative border p-1.5 bg-white transition-all ${
+                        isSelected
+                          ? 'border-[#142B4E] ring-2 ring-[#142B4E]/30'
+                          : isChecked
+                          ? 'border-red-400 ring-1 ring-red-300'
+                          : 'border-neutral-200 hover:border-neutral-400'
+                      }`}
+                    >
+                      <label
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-2.5 left-2.5 z-10 w-5 h-5 bg-white/95 border border-neutral-400 rounded flex items-center justify-center shadow-sm cursor-pointer"
+                        aria-label={`Select ${asset.original_name}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleBulkId(asset.id)}
+                          className="accent-[#142B4E] cursor-pointer"
+                        />
+                      </label>
 
-                <button
-                  type="button"
-                  onClick={() => selectAsset(asset)}
-                  className="w-full text-left cursor-pointer"
-                >
-                  <div className="aspect-square bg-[#E6E6E6] overflow-hidden">
-                    {String(asset.mime_type || '').startsWith('video/') ? (
-                      <video
-                        src={asset.url}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-full object-cover pointer-events-none"
-                      />
-                    ) : (
-                      <img
-                        src={asset.url}
-                        alt={asset.alt_text || asset.original_name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
-                  <div className="mt-1.5 px-1">
-                    <div className="text-[11px] font-medium truncate text-[#1A1A1A]">
-                      {asset.original_name}
+                      <button
+                        type="button"
+                        onClick={() => selectAsset(asset)}
+                        className="w-full text-left cursor-pointer"
+                      >
+                        <div className="aspect-square bg-[#E6E6E6] overflow-hidden">
+                          {String(asset.mime_type || '').startsWith('video/') ? (
+                            <video
+                              src={asset.url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover pointer-events-none"
+                            />
+                          ) : (
+                            <img
+                              src={asset.url}
+                              alt={asset.alt_text || asset.original_name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+                        <div className="mt-1.5 px-1">
+                          <div className="text-[11px] font-medium truncate text-[#1A1A1A]">
+                            {asset.original_name}
+                          </div>
+                          <div className="text-[10px] font-mono-tabular text-neutral-500 flex justify-between gap-1">
+                            <span className="truncate">{deriveProductGroup(asset)}</span>
+                            <span className="shrink-0">
+                              {Math.max(1, Math.round(asset.size_bytes / 1024))} KB
+                            </span>
+                          </div>
+                        </div>
+                      </button>
                     </div>
-                    <div className="text-[10px] font-mono-tabular text-neutral-500 flex justify-between">
-                      <span>{asset.folder}</span>
-                      <span>{Math.max(1, Math.round(asset.size_bytes / 1024))} KB</span>
-                    </div>
-                  </div>
-                </button>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          ))}
+          {filtered.length === 0 && (
+            <div className="text-xs text-neutral-500 py-8 text-center">No media matched.</div>
+          )}
         </div>
 
         {/* Right Attachment Details Panel */}

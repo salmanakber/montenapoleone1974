@@ -2,9 +2,9 @@
 
 @layer base {
   :root {
-    /* Match live montenapoleone1974.com: Figtree body + Cinzel brand/serif */
+    /* Match live montenapoleone1974.com computed stack: Figtree, serif */
     --font-serif: 'Cinzel', 'Trajan Pro', 'Times New Roman', Georgia, serif;
-    --font-sans: 'Figtree', 'Rubik', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Figtree', serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
@@ -12,6 +12,7 @@
     font-family: var(--font-sans);
     color: #1A1A1A;
     background-color: #FFFFFF;
+    -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3, .font-brand {
