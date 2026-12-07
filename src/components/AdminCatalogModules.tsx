@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Layers, PackageCheck, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type {
   AuthUser,
@@ -7,6 +7,8 @@ import type {
   ProductVariant,
   RegionCode,
   StockMovement,
+  Supplier,
+  Warehouse,
 } from '../types.ts';
 import { formatRegionalPrice, hasPermission } from '../utils/commerce.ts';
 
@@ -924,19 +926,135 @@ export const VariantMatrixPanel: React.FC<{
   );
 };
 
+type StockPanelTab = 'adjustments' | 'ledger' | 'warehouses' | 'suppliers' | 'bulk';
+
+const STOCK_TABS: Array<{ key: StockPanelTab; label: string }> = [
+  { key: 'adjustments', label: 'Stock Adjustments' },
+  { key: 'ledger', label: 'Ledger' },
+  { key: 'warehouses', label: 'Warehouses' },
+  { key: 'suppliers', label: 'Suppliers' },
+  { key: 'bulk', label: 'Bulk Stock' },
+];
+
+const REGION_OPTIONS: Array<{ code: RegionCode; label: string }> = [
+  { code: 'en', label: 'EN · Treviso Hub' },
+  { code: 'no', label: 'NO · Oslo Warehouse' },
+  { code: 'it', label: 'IT · Milano Atelier' },
+  { code: 'vn', label: 'VN · Saigon Dispatch' },
+];
+
+const emptyWarehouseForm = {
+  code: '',
+  name: '',
+  region_code: 'en' as RegionCode,
+  address: '',
+  contact_name: '',
+  contact_email: '',
+  contact_phone: '',
+};
+
+const emptySupplierForm = {
+  code: '',
+  name: '',
+  contact_name: '',
+  contact_email: '',
+  contact_phone: '',
+  country: '',
+  notes: '',
+};
+
+type BulkStockRow = {
+  sku: string;
+  regionCode: RegionCode;
+  mode: 'delta' | 'set';
+  qty: string;
+  reason: string;
+  warehouseId: string;
+  supplierId: string;
+};
+
+const emptyBulkRow = (): BulkStockRow => ({
+  sku: '',
+  regionCode: 'en',
+  mode: 'delta',
+  qty: '0',
+  reason: 'bulk_stock_adjust',
+  warehouseId: '',
+  supplierId: '',
+});
+
 export const StockManagementPanel: React.FC<{
   authToken: string;
   products: Product[];
   movements: StockMovement[];
   onRefresh: () => void;
 }> = ({ authToken, products, movements, onRefresh }) => {
+  const [tab, setTab] = useState<StockPanelTab>('adjustments');
   const [productId, setProductId] = useState<number>(products[0]?.id || 1);
   const [regionCode, setRegionCode] = useState<RegionCode>('en');
   const [mode, setMode] = useState<'delta' | 'set'>('delta');
   const [qty, setQty] = useState<number>(10);
   const [reason, setReason] = useState<string>('supplier_restock');
+  const [warehouseId, setWarehouseId] = useState<string>('');
+  const [supplierId, setSupplierId] = useState<string>('');
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [warehouseForm, setWarehouseForm] = useState(emptyWarehouseForm);
+  const [supplierForm, setSupplierForm] = useState(emptySupplierForm);
+  const [editingWarehouseId, setEditingWarehouseId] = useState<number | null>(null);
+  const [editingSupplierId, setEditingSupplierId] = useState<number | null>(null);
+  const [bulkRows, setBulkRows] = useState<BulkStockRow[]>([emptyBulkRow(), emptyBulkRow(), emptyBulkRow()]);
+  const [bulkPaste, setBulkPaste] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const authHeaders = useMemo(
+    () => ({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    }),
+    [authToken]
+  );
+
+  const activeWarehouses = useMemo(
+    () => warehouses.filter((w) => Boolean(w.active)),
+    [warehouses]
+  );
+  const activeSuppliers = useMemo(
+    () => suppliers.filter((s) => Boolean(s.active)),
+    [suppliers]
+  );
+
+  const loadWarehousesAndSuppliers = async () => {
+    try {
+      const [whRes, supRes] = await Promise.all([
+        fetch('/api/admin/warehouses', { headers: { Authorization: `Bearer ${authToken}` } }),
+        fetch('/api/admin/suppliers', { headers: { Authorization: `Bearer ${authToken}` } }),
+      ]);
+      const whData = await whRes.json();
+      const supData = await supRes.json();
+      if (whRes.ok) setWarehouses(whData.warehouses || []);
+      if (supRes.ok) setSuppliers(supData.suppliers || []);
+    } catch {
+      setFeedback('Could not load warehouses/suppliers.');
+    }
+  };
+
+  useEffect(() => {
+    void loadWarehousesAndSuppliers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
+  useEffect(() => {
+    if (products.length > 0 && !products.some((p) => p.id === productId)) {
+      setProductId(products[0].id);
+    }
+  }, [products, productId]);
+
+  const handleRefreshAll = () => {
+    onRefresh();
+    void loadWarehousesAndSuppliers();
+  };
 
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -945,11 +1063,16 @@ export const StockManagementPanel: React.FC<{
     try {
       const res = await fetch('/api/admin/stock/adjust', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ productId, regionCode, mode, qty, reason }),
+        headers: authHeaders,
+        body: JSON.stringify({
+          productId,
+          regionCode,
+          mode,
+          qty,
+          reason,
+          warehouse_id: warehouseId ? Number(warehouseId) : null,
+          supplier_id: supplierId ? Number(supplierId) : null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -963,164 +1086,963 @@ export const StockManagementPanel: React.FC<{
     }
   };
 
+  const handleSaveWarehouse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const isEdit = editingWarehouseId !== null;
+      const res = await fetch(
+        isEdit ? `/api/admin/warehouses/${editingWarehouseId}` : '/api/admin/warehouses',
+        {
+          method: isEdit ? 'PATCH' : 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(warehouseForm),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || 'Warehouse save failed.');
+        return;
+      }
+      setFeedback(isEdit ? 'Warehouse updated.' : 'Warehouse created.');
+      setWarehouseForm(emptyWarehouseForm);
+      setEditingWarehouseId(null);
+      await loadWarehousesAndSuppliers();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleWarehouse = async (wh: Warehouse) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/warehouses/${wh.id}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ active: !Boolean(wh.active) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || 'Warehouse update failed.');
+        return;
+      }
+      await loadWarehousesAndSuppliers();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEditWarehouse = (wh: Warehouse) => {
+    setEditingWarehouseId(wh.id);
+    setWarehouseForm({
+      code: wh.code,
+      name: wh.name,
+      region_code: (wh.region_code as RegionCode) || 'en',
+      address: wh.address || '',
+      contact_name: wh.contact_name || '',
+      contact_email: wh.contact_email || '',
+      contact_phone: wh.contact_phone || '',
+    });
+    setTab('warehouses');
+  };
+
+  const handleSaveSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const isEdit = editingSupplierId !== null;
+      const res = await fetch(
+        isEdit ? `/api/admin/suppliers/${editingSupplierId}` : '/api/admin/suppliers',
+        {
+          method: isEdit ? 'PATCH' : 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(supplierForm),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || 'Supplier save failed.');
+        return;
+      }
+      setFeedback(isEdit ? 'Supplier updated.' : 'Supplier created.');
+      setSupplierForm(emptySupplierForm);
+      setEditingSupplierId(null);
+      await loadWarehousesAndSuppliers();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleSupplier = async (sup: Supplier) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/suppliers/${sup.id}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ active: !Boolean(sup.active) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || 'Supplier update failed.');
+        return;
+      }
+      await loadWarehousesAndSuppliers();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEditSupplier = (sup: Supplier) => {
+    setEditingSupplierId(sup.id);
+    setSupplierForm({
+      code: sup.code,
+      name: sup.name,
+      contact_name: sup.contact_name || '',
+      contact_email: sup.contact_email || '',
+      contact_phone: sup.contact_phone || '',
+      country: sup.country || '',
+      notes: sup.notes || '',
+    });
+    setTab('suppliers');
+  };
+
+  const applyBulkPaste = () => {
+    const lines = bulkPaste
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+    const parsed: BulkStockRow[] = lines.map((line) => {
+      const parts = line.split(/[,\t;]/).map((p) => p.trim());
+      const sku = parts[0] || '';
+      const region = (parts[1] || 'en').toLowerCase() as RegionCode;
+      const qtyVal = parts[2] || '0';
+      const modeVal = (parts[3] || 'delta').toLowerCase() === 'set' ? 'set' : 'delta';
+      const reasonVal = parts[4] || 'bulk_stock_adjust';
+      return {
+        sku,
+        regionCode: ['en', 'no', 'it', 'vn'].includes(region) ? region : 'en',
+        mode: modeVal,
+        qty: qtyVal,
+        reason: reasonVal,
+        warehouseId: '',
+        supplierId: '',
+      };
+    });
+    setBulkRows(parsed.length > 0 ? parsed : [emptyBulkRow()]);
+    setFeedback(`Parsed ${parsed.length} bulk rows from paste.`);
+  };
+
+  const handleBulkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rows = bulkRows
+      .filter((r) => r.sku.trim())
+      .map((r) => ({
+        sku: r.sku.trim(),
+        regionCode: r.regionCode,
+        mode: r.mode,
+        qty: Number(r.qty),
+        reason: r.reason || 'bulk_stock_adjust',
+        warehouse_id: r.warehouseId ? Number(r.warehouseId) : null,
+        supplier_id: r.supplierId ? Number(r.supplierId) : null,
+      }));
+    if (rows.length === 0) {
+      setFeedback('Add at least one SKU row.');
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/stock/adjust-bulk', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ rows }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || 'Bulk adjustment failed.');
+        return;
+      }
+      const failed = (data.results || []).filter((r: { ok: boolean }) => !r.ok).length;
+      setFeedback(
+        `Bulk complete: ${data.adjusted}/${data.total} adjusted${failed ? ` · ${failed} failed` : ''}.`
+      );
+      onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div className="border-b border-neutral-200 pb-3 flex items-center justify-between">
+      <div className="border-b border-neutral-200 pb-3 flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-base font-semibold uppercase tracking-wide flex items-center gap-2">
             <PackageCheck className="w-4 h-4 text-[#142B4E]" />
-            <span>Regional Warehouse Stock & Movement Ledger</span>
+            <span>Stock & Inventory</span>
           </h1>
           <p className="text-xs text-neutral-500 mt-0.5">
-            Automatically synced with storefront checkout orders, cancellations/restocks, and manual warehouse counts.
+            Adjust regional stock, audit movements, and manage warehouses & suppliers.
           </p>
         </div>
         <button
           type="button"
-          onClick={onRefresh}
+          onClick={handleRefreshAll}
           className="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-xs inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh Ledger</span>
+          <span>Refresh</span>
         </button>
       </div>
 
-      {/* Quick Warehouse Stock Adjustment Form */}
-      <form
-        onSubmit={handleAdjust}
-        className="border border-neutral-200 bg-[#FAFAFA] p-5 grid grid-cols-1 sm:grid-cols-6 gap-3 items-end text-xs"
-      >
-        <div className="sm:col-span-2">
-          <label className="block text-[11px] text-neutral-600 mb-1">Shirt SKU</label>
-          <select
-            value={productId}
-            onChange={(e) => setProductId(Number(e.target.value))}
-            className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
-          >
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.sku} · {p.localizations?.en?.title || p.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] text-neutral-600 mb-1">Warehouse</label>
-          <select
-            value={regionCode}
-            onChange={(e) => setRegionCode(e.target.value as RegionCode)}
-            className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
-          >
-            <option value="en">EN · Treviso Hub</option>
-            <option value="no">NO · Oslo Warehouse</option>
-            <option value="it">IT · Milano Atelier</option>
-            <option value="vn">VN · Saigon Dispatch</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] text-neutral-600 mb-1">Mode & Qty</label>
-          <div className="flex gap-1">
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'delta' | 'set')}
-              className="w-1/2 px-2 py-2 border border-neutral-300 bg-white"
+      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-2">
+        <label className="sr-only" htmlFor="stock-panel-tab">
+          Inventory section
+        </label>
+        <select
+          id="stock-panel-tab"
+          value={tab}
+          onChange={(e) => setTab(e.target.value as StockPanelTab)}
+          className="sm:hidden w-full px-3 py-2 text-xs border border-neutral-300 bg-white"
+        >
+          {STOCK_TABS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <div className="hidden sm:flex flex-wrap gap-1">
+          {STOCK_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`px-3 py-1.5 text-xs uppercase tracking-wider cursor-pointer ${
+                tab === t.key
+                  ? 'bg-[#142B4E] text-white'
+                  : 'bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50'
+              }`}
             >
-              <option value="delta">+/-</option>
-              <option value="set">Set</option>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="text-xs text-[#4F8A47] font-medium border border-[#d8ebd4] bg-[#f4faf3] px-3 py-2">
+          {feedback}
+        </div>
+      )}
+
+      {tab === 'adjustments' && (
+        <form
+          onSubmit={handleAdjust}
+          className="border border-neutral-200 bg-[#FAFAFA] p-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end text-xs"
+        >
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] text-neutral-600 mb-1">Shirt SKU</label>
+            <select
+              value={productId}
+              onChange={(e) => setProductId(Number(e.target.value))}
+              className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+            >
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} · {p.localizations?.en?.title || p.title}
+                </option>
+              ))}
             </select>
-            <input
-              type="number"
-              value={qty}
-              onChange={(e) => setQty(Number(e.target.value))}
-              className="w-1/2 px-2 py-2 border border-neutral-300 bg-white font-mono-tabular"
-            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-neutral-600 mb-1">Region</label>
+            <select
+              value={regionCode}
+              onChange={(e) => setRegionCode(e.target.value as RegionCode)}
+              className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+            >
+              {REGION_OPTIONS.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-neutral-600 mb-1">Warehouse</label>
+            <select
+              value={warehouseId}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+            >
+              <option value="">— Optional —</option>
+              {activeWarehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.code} · {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-neutral-600 mb-1">Supplier</label>
+            <select
+              value={supplierId}
+              onChange={(e) => setSupplierId(e.target.value)}
+              className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+            >
+              <option value="">— Optional —</option>
+              {activeSuppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} · {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-neutral-600 mb-1">Mode & Qty</label>
+            <div className="flex gap-1">
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value as 'delta' | 'set')}
+                className="w-1/2 px-2 py-2 border border-neutral-300 bg-white"
+              >
+                <option value="delta">+/-</option>
+                <option value="set">Set</option>
+              </select>
+              <input
+                type="number"
+                value={qty}
+                onChange={(e) => setQty(Number(e.target.value))}
+                className="w-1/2 px-2 py-2 border border-neutral-300 bg-white font-mono-tabular"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-neutral-600 mb-1">Reason</label>
+            <select
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+            >
+              <option value="supplier_restock">Supplier Restock</option>
+              <option value="manual_warehouse_count">Physical Inventory Count</option>
+              <option value="damage_writeoff">Damage / Shrinkage</option>
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium cursor-pointer"
+          >
+            {busy ? 'Saving...' : 'Adjust Stock'}
+          </button>
+        </form>
+      )}
+
+      {tab === 'ledger' && (
+        <div className="border border-neutral-200 bg-white overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
+              <tr>
+                <th className="p-3">Time</th>
+                <th className="p-3">SKU / Variant</th>
+                <th className="p-3">Region</th>
+                <th className="p-3">Warehouse</th>
+                <th className="p-3">Supplier</th>
+                <th className="p-3">Delta</th>
+                <th className="p-3">Balance</th>
+                <th className="p-3">Reason / Ref</th>
+                <th className="p-3">Actor</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {movements.map((m) => (
+                <tr key={m.id} className="hover:bg-neutral-50">
+                  <td className="p-3 font-mono-tabular text-[11px] text-neutral-500">
+                    {m.created_at}
+                  </td>
+                  <td className="p-3">
+                    <div className="font-mono-tabular font-semibold">{m.sku}</div>
+                    {m.variant_label && (
+                      <div className="text-[11px] text-neutral-500">{m.variant_label}</div>
+                    )}
+                  </td>
+                  <td className="p-3 uppercase font-mono-tabular">{m.region_code}</td>
+                  <td className="p-3 text-neutral-600">
+                    {m.warehouse_code || m.warehouse_name ? (
+                      <>
+                        <div className="font-mono-tabular">{m.warehouse_code}</div>
+                        <div className="text-[11px] text-neutral-500">{m.warehouse_name}</div>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="p-3 text-neutral-600">
+                    {m.supplier_code || m.supplier_name ? (
+                      <>
+                        <div className="font-mono-tabular">{m.supplier_code}</div>
+                        <div className="text-[11px] text-neutral-500">{m.supplier_name}</div>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="p-3 font-mono-tabular font-semibold">
+                    <span className={m.delta_qty >= 0 ? 'text-[#4F8A47]' : 'text-red-600'}>
+                      {m.delta_qty >= 0 ? `+${m.delta_qty}` : m.delta_qty}
+                    </span>
+                  </td>
+                  <td className="p-3 font-mono-tabular text-neutral-600">
+                    {m.previous_qty} → <strong className="text-[#1A1A1A]">{m.new_qty}</strong>
+                  </td>
+                  <td className="p-3">
+                    <span className="px-2 py-0.5 bg-neutral-100 text-[10px] uppercase font-mono-tabular">
+                      {m.reason.replace(/_/g, ' ')}
+                    </span>
+                    <div className="text-[11px] font-mono-tabular text-neutral-500 mt-0.5">
+                      {m.reference_id}
+                    </div>
+                  </td>
+                  <td className="p-3 text-neutral-600">{m.actor_email}</td>
+                </tr>
+              ))}
+              {movements.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="p-6 text-center text-neutral-500">
+                    No inventory movements recorded yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'warehouses' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSaveWarehouse}
+            className="border border-neutral-200 bg-[#FAFAFA] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+          >
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Code</label>
+              <input
+                value={warehouseForm.code}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, code: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white font-mono-tabular"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Name</label>
+              <input
+                value={warehouseForm.name}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, name: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Region</label>
+              <select
+                value={warehouseForm.region_code}
+                onChange={(e) =>
+                  setWarehouseForm((f) => ({ ...f, region_code: e.target.value as RegionCode }))
+                }
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              >
+                {REGION_OPTIONS.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Address</label>
+              <input
+                value={warehouseForm.address}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, address: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Name</label>
+              <input
+                value={warehouseForm.contact_name}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, contact_name: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Email</label>
+              <input
+                type="email"
+                value={warehouseForm.contact_email}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, contact_email: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Phone</label>
+              <input
+                value={warehouseForm.contact_phone}
+                onChange={(e) => setWarehouseForm((f) => ({ ...f, contact_phone: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium cursor-pointer"
+              >
+                {editingWarehouseId ? 'Update Warehouse' : 'Create Warehouse'}
+              </button>
+              {editingWarehouseId !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingWarehouseId(null);
+                    setWarehouseForm(emptyWarehouseForm);
+                  }}
+                  className="px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="border border-neutral-200 bg-white overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
+                <tr>
+                  <th className="p-3">Code</th>
+                  <th className="p-3">Name</th>
+                  <th className="p-3">Region</th>
+                  <th className="p-3">Contact</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {warehouses.map((w) => (
+                  <tr key={w.id} className="hover:bg-neutral-50">
+                    <td className="p-3 font-mono-tabular font-semibold">{w.code}</td>
+                    <td className="p-3">
+                      <div>{w.name}</div>
+                      {w.address && (
+                        <div className="text-[11px] text-neutral-500 mt-0.5">{w.address}</div>
+                      )}
+                    </td>
+                    <td className="p-3 uppercase font-mono-tabular">{w.region_code}</td>
+                    <td className="p-3 text-neutral-600">
+                      <div>{w.contact_name || '—'}</div>
+                      <div className="text-[11px]">{w.contact_email}</div>
+                      <div className="text-[11px]">{w.contact_phone}</div>
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] uppercase font-mono-tabular ${
+                          w.active ? 'bg-[#eaf5e8] text-[#4F8A47]' : 'bg-neutral-100 text-neutral-500'
+                        }`}
+                      >
+                        {w.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditWarehouse(w)}
+                          className="px-2 py-1 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleToggleWarehouse(w)}
+                          className="px-2 py-1 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                        >
+                          {w.active ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {warehouses.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-6 text-center text-neutral-500">
+                      No warehouses yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
+      )}
 
-        <div>
-          <label className="block text-[11px] text-neutral-600 mb-1">Reason</label>
-          <select
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+      {tab === 'suppliers' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSaveSupplier}
+            className="border border-neutral-200 bg-[#FAFAFA] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
           >
-            <option value="supplier_restock">Supplier Restock</option>
-            <option value="manual_warehouse_count">Physical Inventory Count</option>
-            <option value="damage_writeoff">Damage / Shrinkage</option>
-          </select>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Code</label>
+              <input
+                value={supplierForm.code}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, code: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white font-mono-tabular"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Name</label>
+              <input
+                value={supplierForm.name}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, name: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Country</label>
+              <input
+                value={supplierForm.country}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, country: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Name</label>
+              <input
+                value={supplierForm.contact_name}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, contact_name: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Email</label>
+              <input
+                type="email"
+                value={supplierForm.contact_email}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, contact_email: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">Contact Phone</label>
+              <input
+                value={supplierForm.contact_phone}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, contact_phone: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] text-neutral-600 mb-1">Notes</label>
+              <input
+                value={supplierForm.notes}
+                onChange={(e) => setSupplierForm((f) => ({ ...f, notes: e.target.value }))}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white"
+              />
+            </div>
+            <div className="flex items-end gap-2 lg:col-span-4">
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium cursor-pointer"
+              >
+                {editingSupplierId ? 'Update Supplier' : 'Create Supplier'}
+              </button>
+              {editingSupplierId !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSupplierId(null);
+                    setSupplierForm(emptySupplierForm);
+                  }}
+                  className="px-3 py-2 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="border border-neutral-200 bg-white overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
+                <tr>
+                  <th className="p-3">Code</th>
+                  <th className="p-3">Name</th>
+                  <th className="p-3">Country</th>
+                  <th className="p-3">Contact</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {suppliers.map((s) => (
+                  <tr key={s.id} className="hover:bg-neutral-50">
+                    <td className="p-3 font-mono-tabular font-semibold">{s.code}</td>
+                    <td className="p-3">
+                      <div>{s.name}</div>
+                      {s.notes && (
+                        <div className="text-[11px] text-neutral-500 mt-0.5">{s.notes}</div>
+                      )}
+                    </td>
+                    <td className="p-3">{s.country || '—'}</td>
+                    <td className="p-3 text-neutral-600">
+                      <div>{s.contact_name || '—'}</div>
+                      <div className="text-[11px]">{s.contact_email}</div>
+                      <div className="text-[11px]">{s.contact_phone}</div>
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] uppercase font-mono-tabular ${
+                          s.active ? 'bg-[#eaf5e8] text-[#4F8A47]' : 'bg-neutral-100 text-neutral-500'
+                        }`}
+                      >
+                        {s.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditSupplier(s)}
+                          className="px-2 py-1 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleToggleSupplier(s)}
+                          className="px-2 py-1 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                        >
+                          {s.active ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {suppliers.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-6 text-center text-neutral-500">
+                      No suppliers yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
+      )}
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="px-4 py-2 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium cursor-pointer"
-        >
-          {busy ? 'Saving...' : 'Adjust Stock'}
-        </button>
+      {tab === 'bulk' && (
+        <form onSubmit={handleBulkSubmit} className="space-y-4">
+          <div className="border border-neutral-200 bg-[#FAFAFA] p-5 space-y-3 text-xs">
+            <div>
+              <label className="block text-[11px] text-neutral-600 mb-1">
+                Paste CSV / TSV rows (sku, region, qty, mode, reason)
+              </label>
+              <textarea
+                value={bulkPaste}
+                onChange={(e) => setBulkPaste(e.target.value)}
+                rows={4}
+                placeholder={'MN-L3,en,10,delta,supplier_restock\nMN-B1,no,5,set,manual_warehouse_count'}
+                className="w-full px-2.5 py-2 border border-neutral-300 bg-white font-mono-tabular"
+              />
+              <button
+                type="button"
+                onClick={applyBulkPaste}
+                className="mt-2 px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+              >
+                Parse Paste into Table
+              </button>
+            </div>
+          </div>
 
-        {feedback && (
-          <div className="sm:col-span-6 text-[#4F8A47] font-medium pt-1">{feedback}</div>
-        )}
-      </form>
+          <div className="border border-neutral-200 bg-white overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
+                <tr>
+                  <th className="p-3">SKU</th>
+                  <th className="p-3">Region</th>
+                  <th className="p-3">Mode</th>
+                  <th className="p-3">Qty</th>
+                  <th className="p-3">Reason</th>
+                  <th className="p-3">Warehouse</th>
+                  <th className="p-3">Supplier</th>
+                  <th className="p-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {bulkRows.map((row, idx) => (
+                  <tr key={idx}>
+                    <td className="p-2">
+                      <input
+                        value={row.sku}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) => (i === idx ? { ...r, sku: e.target.value } : r))
+                          )
+                        }
+                        className="w-full min-w-[100px] px-2 py-1.5 border border-neutral-300 font-mono-tabular"
+                        placeholder="MN-L3"
+                      />
+                    </td>
+                    <td className="p-2">
+                      <select
+                        value={row.regionCode}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, regionCode: e.target.value as RegionCode } : r
+                            )
+                          )
+                        }
+                        className="w-full px-2 py-1.5 border border-neutral-300 bg-white"
+                      >
+                        {REGION_OPTIONS.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.code.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <select
+                        value={row.mode}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, mode: e.target.value as 'delta' | 'set' } : r
+                            )
+                          )
+                        }
+                        className="w-full px-2 py-1.5 border border-neutral-300 bg-white"
+                      >
+                        <option value="delta">+/-</option>
+                        <option value="set">Set</option>
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <input
+                        type="number"
+                        value={row.qty}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) => (i === idx ? { ...r, qty: e.target.value } : r))
+                          )
+                        }
+                        className="w-20 px-2 py-1.5 border border-neutral-300 font-mono-tabular"
+                      />
+                    </td>
+                    <td className="p-2">
+                      <input
+                        value={row.reason}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) => (i === idx ? { ...r, reason: e.target.value } : r))
+                          )
+                        }
+                        className="w-full min-w-[120px] px-2 py-1.5 border border-neutral-300"
+                      />
+                    </td>
+                    <td className="p-2">
+                      <select
+                        value={row.warehouseId}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, warehouseId: e.target.value } : r
+                            )
+                          )
+                        }
+                        className="w-full min-w-[140px] px-2 py-1.5 border border-neutral-300 bg-white"
+                      >
+                        <option value="">—</option>
+                        {activeWarehouses.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.code}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <select
+                        value={row.supplierId}
+                        onChange={(e) =>
+                          setBulkRows((rows) =>
+                            rows.map((r, i) =>
+                              i === idx ? { ...r, supplierId: e.target.value } : r
+                            )
+                          )
+                        }
+                        className="w-full min-w-[140px] px-2 py-1.5 border border-neutral-300 bg-white"
+                      >
+                        <option value="">—</option>
+                        {activeSuppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.code}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBulkRows((rows) =>
+                            rows.length <= 1 ? [emptyBulkRow()] : rows.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="px-2 py-1 border border-neutral-300 bg-white hover:bg-neutral-50 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-      {/* Movement Audit Ledger */}
-      <div className="border border-neutral-200 bg-white overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
-            <tr>
-              <th className="p-3">Time</th>
-              <th className="p-3">SKU / Variant</th>
-              <th className="p-3">Region</th>
-              <th className="p-3">Delta</th>
-              <th className="p-3">Balance</th>
-              <th className="p-3">Reason / Ref</th>
-              <th className="p-3">Actor</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100">
-            {movements.map((m) => (
-              <tr key={m.id} className="hover:bg-neutral-50">
-                <td className="p-3 font-mono-tabular text-[11px] text-neutral-500">
-                  {m.created_at}
-                </td>
-                <td className="p-3">
-                  <div className="font-mono-tabular font-semibold">{m.sku}</div>
-                  {m.variant_label && (
-                    <div className="text-[11px] text-neutral-500">{m.variant_label}</div>
-                  )}
-                </td>
-                <td className="p-3 uppercase font-mono-tabular">{m.region_code}</td>
-                <td className="p-3 font-mono-tabular font-semibold">
-                  <span className={m.delta_qty >= 0 ? 'text-[#4F8A47]' : 'text-red-600'}>
-                    {m.delta_qty >= 0 ? `+${m.delta_qty}` : m.delta_qty}
-                  </span>
-                </td>
-                <td className="p-3 font-mono-tabular text-neutral-600">
-                  {m.previous_qty} → <strong className="text-[#1A1A1A]">{m.new_qty}</strong>
-                </td>
-                <td className="p-3">
-                  <span className="px-2 py-0.5 bg-neutral-100 text-[10px] uppercase font-mono-tabular">
-                    {m.reason.replace(/_/g, ' ')}
-                  </span>
-                  <div className="text-[11px] font-mono-tabular text-neutral-500 mt-0.5">
-                    {m.reference_id}
-                  </div>
-                </td>
-                <td className="p-3 text-neutral-600">{m.actor_email}</td>
-              </tr>
-            ))}
-            {movements.length === 0 && (
-              <tr>
-                <td colSpan={7} className="p-6 text-center text-neutral-500">
-                  No inventory movements recorded yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkRows((rows) => [...rows, emptyBulkRow()])}
+              className="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 text-xs cursor-pointer"
+            >
+              Add Row
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium text-xs cursor-pointer"
+            >
+              {busy ? 'Applying...' : 'Apply Bulk Adjustments'}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 };

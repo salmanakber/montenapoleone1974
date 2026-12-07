@@ -58,7 +58,7 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
   const [newNameIt, setNewNameIt] = useState('');
   const [newNameVn, setNewNameVn] = useState('');
 
-  // WordPress XML import state
+  // Category XML import state
   const [wpXml, setWpXml] = useState('');
   const [wpScope, setWpScope] = useState<CategoryScope>('both');
 
@@ -210,12 +210,12 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
       const data = await res.json();
       if (res.ok) {
         setFeedback(
-          `WordPress XML imported: ${data.importedCount} new categories, ${data.updatedCount} updated (${data.total} terms).`
+          `Category XML imported: ${data.importedCount} new categories, ${data.updatedCount} updated (${data.total} terms).`
         );
         await loadCategories();
         onRefreshStorefront();
       } else {
-        setFeedback(data.error || 'Could not import WordPress XML.');
+        setFeedback(data.error || 'Could not import category XML.');
       }
     } finally {
       setBusy(false);
@@ -236,10 +236,10 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
         <div>
           <h1 className="text-base font-semibold uppercase tracking-wide flex items-center gap-2">
             <FolderTree className="w-4 h-4 text-[#142B4E]" />
-            <span>Categories, Sub-Categories, Drag-Order & WordPress Import</span>
+            <span>Categories, Sub-Categories, Drag-Order & XML Import</span>
           </h1>
           <p className="text-neutral-500 mt-0.5">
-            Drag rows or use arrows to control B2C & B2B category order, assign Parent/Child relationships, or import from a WordPress WXR XML file.
+            Drag rows or use arrows to control B2C & B2B category order, assign Parent/Child relationships, or import from a category XML export.
           </p>
         </div>
 
@@ -494,17 +494,17 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
           </button>
         </form>
 
-        {/* WordPress / WooCommerce WXR XML Category Importer */}
+        {/* Category XML Importer */}
         <div className="border border-neutral-200 bg-white p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="font-semibold uppercase tracking-wider text-[#142B4E] flex items-center gap-1.5">
                 <Upload className="w-4 h-4" />
-                <span>WordPress / WooCommerce XML Category Import</span>
+                <span>Category XML Import</span>
               </div>
               <p className="text-[11px] text-neutral-500 mt-0.5">
-                Upload a WordPress Tools → Export XML file or paste WXR XML containing{' '}
-                <code>&lt;wp:term&gt;</code> or <code>&lt;wp:category&gt;</code> hierarchy.
+                Upload a category export XML file or paste XML containing term / category hierarchy
+                blocks.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -534,8 +534,8 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
             rows={5}
             value={wpXml}
             onChange={(e) => setWpXml(e.target.value)}
-            placeholder="Paste WordPress WXR XML here..."
-            aria-label="WordPress WXR XML import text"
+            placeholder="Paste category export XML here..."
+            aria-label="Category XML import text"
             className="w-full p-2.5 border border-neutral-300 font-mono-tabular text-[11px] outline-none focus:border-[#142B4E]"
           />
 
@@ -543,7 +543,7 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
             <select
               value={wpScope}
               onChange={(e) => setWpScope(e.target.value as CategoryScope)}
-              aria-label="Default scope for imported WordPress categories"
+              aria-label="Default scope for imported categories"
               className="px-2.5 py-1.5 border border-neutral-300 bg-white"
             >
               <option value="both">Assign Scope: Both B2C & B2B</option>
@@ -554,9 +554,9 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
               type="button"
               disabled={busy || !wpXml.trim()}
               onClick={handleImportWpXml}
-              className="px-4 py-2 bg-[#142B4E] text-white uppercase tracking-wider font-medium disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 bg-[#142B4E] text-white uppercase tracking-wider font-medium disabled:opacity-50 cursor-pointer inline-flex items-center gap-2"
             >
-              Import WP Categories
+              {busy ? 'Importing…' : 'Import Categories'}
             </button>
           </div>
         </div>

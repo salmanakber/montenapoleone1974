@@ -1152,7 +1152,7 @@ sqlite3 /var/www/montenapoleone/data/montenapoleone.db ".backup /root/mn-backup.
               <code className="px-1.5 py-0.5 bg-white border border-neutral-200 font-mono-tabular">
                 /app/uploads
               </code>{' '}
-              so redeploys preserve orders, products, and WordPress-style media.
+              so redeploys preserve orders, products, and media.
             </p>
             <p>
               To browse via GUI (TablePlus / DB Browser for SQLite), either click{' '}

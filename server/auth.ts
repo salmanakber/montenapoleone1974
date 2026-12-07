@@ -84,6 +84,11 @@ export function getUserByToken(token: string | undefined): AuthUser | null {
   return row ? mapUserRow(row) : null;
 }
 
+export function getUserById(id: number): AuthUser | null {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as RawUserRow | undefined;
+  return row ? mapUserRow(row) : null;
+}
+
 /** Extend session expiry on successful authenticated requests (sliding 14-day window). */
 export function touchSession(token: string | undefined): void {
   if (!token) return;
@@ -131,6 +136,22 @@ export function requirePermission(perm: StaffPermissionKey) {
     requireStaffOrOwner(req, res, () => {
       if (!hasPermission(req.authUser, perm)) {
         res.status(403).json({ error: `Missing required permission: ${perm}` });
+        return;
+      }
+      next();
+    });
+  };
+}
+
+/** Staff must hold at least one of the listed permissions (owners always pass). */
+export function requireAnyPermission(...perms: StaffPermissionKey[]) {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    requireStaffOrOwner(req, res, () => {
+      const ok = perms.some((p) => hasPermission(req.authUser, p));
+      if (!ok) {
+        res.status(403).json({
+          error: `Missing required permission (need one of: ${perms.join(', ')})`,
+        });
         return;
       }
       next();

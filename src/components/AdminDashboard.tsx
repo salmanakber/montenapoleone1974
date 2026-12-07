@@ -41,6 +41,7 @@ import {
   TrendingUp,
   Truck,
   Upload,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -134,11 +135,13 @@ interface AdminDashboardProps {
 
 const PERMISSION_LABELS: Array<{ key: StaffPermissionKey; label: string }> = [
   { key: 'manage_products', label: 'Edit Products & Translations' },
-  { key: 'manage_inventory', label: 'Adjust Regional Stock' },
+  { key: 'manage_inventory', label: 'Stock & Inventory' },
   { key: 'manage_pricing', label: 'Modify Regional Prices' },
   { key: 'manage_orders', label: 'Orders & DHL Dispatch' },
   { key: 'manage_media', label: 'Media Library Uploads' },
   { key: 'manage_b2b', label: 'B2B Corporate Inquiries' },
+  { key: 'manage_staff', label: 'Invite & Manage Staff' },
+  { key: 'manage_settings', label: 'Store Settings & Regions' },
 ];
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -201,6 +204,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [syncingMailchimp, setSyncingMailchimp] = useState(false);
   const [mailchimpFeedback, setMailchimpFeedback] = useState<string | null>(null);
   const [staffList, setStaffList] = useState<AuthUser[]>([]);
+  const [staffBusy, setStaffBusy] = useState(false);
+  const [editingStaffId, setEditingStaffId] = useState<number | null>(null);
+  const [editingStaffPerms, setEditingStaffPerms] = useState<StaffPermissions>({
+    ...DEFAULT_STAFF_PERMISSIONS,
+  });
+  const [staffUpdateBusy, setStaffUpdateBusy] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profileCurrentPassword, setProfileCurrentPassword] = useState('');
+  const [profileNewPassword, setProfileNewPassword] = useState('');
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
   const [regions, setRegions] = useState<RegionConfig[]>([]);
   const [gateways, setGateways] = useState<Record<string, { configured: boolean; label: string }>>({});
 
@@ -412,33 +427,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!authToken || !authUser) return;
     setAdminDataLoading(true);
     const headers = { Authorization: `Bearer ${authToken}` };
+    const canOverview =
+      hasPermission(authUser, 'manage_orders') ||
+      hasPermission(authUser, 'manage_pricing') ||
+      hasPermission(authUser, 'manage_inventory') ||
+      hasPermission(authUser, 'manage_products');
+    const canCatalog =
+      hasPermission(authUser, 'manage_products') ||
+      hasPermission(authUser, 'manage_inventory') ||
+      hasPermission(authUser, 'manage_pricing');
+    const canTailoring =
+      hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings');
+    const canReports =
+      hasPermission(authUser, 'manage_orders') ||
+      hasPermission(authUser, 'manage_pricing') ||
+      hasPermission(authUser, 'manage_inventory');
 
-    const reqs: Promise<void>[] = [
-      fetch('/api/admin/overview', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d && setOverview(d)),
-      fetch('/api/admin/products', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d?.products && setProducts(d.products)),
-      fetch('/api/admin/variants', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d?.variants && setVariants(d.variants)),
-      fetch('/api/admin/tailoring-specs', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d?.specs && setTailoringSpecs(d.specs)),
-      fetch('/api/admin/tailoring-options', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d?.options && setTailoringOptions(d.options)),
-      fetch('/api/admin/reports', { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          const parsed = d?.report || (d?.byRegion ? d : null);
-          if (parsed) {
-            setReportData(parsed);
-            setReportsLastUpdatedAt(new Date().toLocaleTimeString());
-          }
-        }),
-    ];
+    const reqs: Promise<void>[] = [];
+
+    if (canOverview) {
+      reqs.push(
+        fetch('/api/admin/overview', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d && setOverview(d))
+      );
+    }
+    if (canCatalog) {
+      reqs.push(
+        fetch('/api/admin/products', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.products && setProducts(d.products)),
+        fetch('/api/admin/variants', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.variants && setVariants(d.variants))
+      );
+    }
+    if (canTailoring) {
+      reqs.push(
+        fetch('/api/admin/tailoring-specs', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.specs && setTailoringSpecs(d.specs)),
+        fetch('/api/admin/tailoring-options', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.options && setTailoringOptions(d.options))
+      );
+    }
+    if (canReports) {
+      reqs.push(
+        fetch('/api/admin/reports', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            const parsed = d?.report || (d?.byRegion ? d : null);
+            if (parsed) {
+              setReportData(parsed);
+              setReportsLastUpdatedAt(new Date().toLocaleTimeString());
+            }
+          })
+      );
+    }
 
     if (hasPermission(authUser, 'manage_inventory')) {
       reqs.push(
@@ -525,6 +571,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAdminDataLoading(false);
     }
   }, [authToken, authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    setProfileName(authUser.name || '');
+    setProfileEmail(authUser.email || '');
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const allowed = (id: AdminTab) => {
+      if (id === 'profile') return true;
+      if (id === 'overview') {
+        return (
+          hasPermission(authUser, 'manage_orders') ||
+          hasPermission(authUser, 'manage_pricing') ||
+          hasPermission(authUser, 'manage_inventory') ||
+          hasPermission(authUser, 'manage_products')
+        );
+      }
+      if (id === 'reports') {
+        return (
+          hasPermission(authUser, 'manage_orders') ||
+          hasPermission(authUser, 'manage_pricing') ||
+          hasPermission(authUser, 'manage_inventory')
+        );
+      }
+      if (id === 'orders' || id === 'emails') {
+        return (
+          hasPermission(authUser, 'manage_orders') ||
+          (id === 'emails' && hasPermission(authUser, 'manage_settings'))
+        );
+      }
+      if (id === 'products' || id === 'variants') {
+        return (
+          hasPermission(authUser, 'manage_products') ||
+          hasPermission(authUser, 'manage_inventory') ||
+          hasPermission(authUser, 'manage_pricing')
+        );
+      }
+      if (id === 'stock') return hasPermission(authUser, 'manage_inventory');
+      if (id === 'media') return hasPermission(authUser, 'manage_media');
+      if (id === 'b2b') return hasPermission(authUser, 'manage_b2b');
+      if (id === 'newsletter') {
+        return hasPermission(authUser, 'manage_settings') || hasPermission(authUser, 'manage_b2b');
+      }
+      if (id === 'staff') return hasPermission(authUser, 'manage_staff');
+      if (
+        id === 'categories' ||
+        id === 'tailoring' ||
+        id === 'collar_cuff' ||
+        id === 'menu' ||
+        id === 'hero'
+      ) {
+        return hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings');
+      }
+      if (id === 'promotions' || id === 'ai' || id === 'settings') {
+        return hasPermission(authUser, 'manage_settings');
+      }
+      if (id === 'credentials' || id === 'database') {
+        return authUser.role === 'owner' && hasPermission(authUser, 'manage_settings');
+      }
+      return false;
+    };
+    if (!allowed(activeTab)) {
+      const fallback: AdminTab = allowed('overview') ? 'overview' : 'profile';
+      setActiveTab(fallback);
+      onTabChange?.(fallback);
+    }
+  }, [authUser, activeTab, onTabChange]);
 
   const handleGenerateProductSeo = async (rc: RegionCode) => {
     if (!authToken || !editingProduct) return;
@@ -762,7 +877,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const wooParsed = parseWooCommerceCsv(csvText, wooSourceRegion);
         setWooPreview(wooParsed);
         if (wooParsed.rows.length === 0) {
-          setCsvResultMsg(wooParsed.errors[0] || 'No valid WooCommerce product rows detected.');
+          setCsvResultMsg(wooParsed.errors[0] || 'No valid product rows detected in this CSV.');
           return;
         }
         const remoteImgCount = wooParsed.rows.reduce(
@@ -802,7 +917,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         if (res.ok) {
           const imgParts = [
             data.mediaCopiedLocalCount
-              ? `${data.mediaCopiedLocalCount} copied from WordPress`
+              ? `${data.mediaCopiedLocalCount} copied from legacy uploads`
               : null,
             data.mediaDownloadedCount
               ? `${data.mediaDownloadedCount} downloaded`
@@ -820,7 +935,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           loadAdminData();
           onRefreshStorefront();
         } else {
-          setCsvResultMsg(data.error || 'WooCommerce CSV import failed.');
+          setCsvResultMsg(data.error || 'CSV import failed.');
         }
         return;
       }
@@ -1076,7 +1191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       const data = await res.json();
       if (res.ok) {
-        const msg = `Synced external product media: ${data.copiedLocalCount ?? 0} copied from WordPress, ${data.downloadedCount} downloaded, ${data.reusedCount} cached, ${data.failedCount ?? 0} failed · ${data.updatedProducts} product(s) updated.`;
+        const msg = `Synced external product media: ${data.copiedLocalCount ?? 0} copied from legacy uploads, ${data.downloadedCount} downloaded, ${data.reusedCount} cached, ${data.failedCount ?? 0} failed · ${data.updatedProducts} product(s) updated.`;
         setMediaSyncMsg(msg);
         setCsvResultMsg((prev) => (prev ? `${prev} · ${msg}` : msg));
         await loadAdminData();
@@ -1314,31 +1429,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) return;
+    if (!authToken || staffBusy) return;
     setStaffMsg(null);
-    const res = await fetch('/api/admin/staff', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        name: staffName,
-        email: staffEmail,
-        password: staffPass,
-        permissions: staffPerms,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setStaffMsg(data.error || 'Could not create staff user.');
-      return;
+    setStaffBusy(true);
+    try {
+      const res = await fetch('/api/admin/staff', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          name: staffName,
+          email: staffEmail,
+          password: staffPass,
+          permissions: staffPerms,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStaffMsg(data.error || 'Could not create staff user.');
+        return;
+      }
+      setStaffName('');
+      setStaffEmail('');
+      setStaffPass('');
+      setStaffPerms({ ...DEFAULT_STAFF_PERMISSIONS });
+      setStaffMsg(`Created staff account for ${data.user.email}`);
+      await loadAdminData();
+    } catch {
+      setStaffMsg('Network error creating staff account.');
+    } finally {
+      setStaffBusy(false);
     }
-    setStaffName('');
-    setStaffEmail('');
-    setStaffPass('');
-    setStaffMsg(`Created staff account for ${data.user.email}`);
-    loadAdminData();
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken || profileBusy) return;
+    setProfileMsg(null);
+    setProfileBusy(true);
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          name: profileName,
+          email: profileEmail,
+          currentPassword: profileCurrentPassword || undefined,
+          newPassword: profileNewPassword || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileMsg(data.error || 'Could not update profile.');
+        return;
+      }
+      if (data.user) onAuthChange(authToken, data.user);
+      setProfileCurrentPassword('');
+      setProfileNewPassword('');
+      setProfileMsg('Profile updated successfully.');
+    } catch {
+      setProfileMsg('Network error updating profile.');
+    } finally {
+      setProfileBusy(false);
+    }
   };
 
   const handleToggleStaffActive = async (member: AuthUser) => {
@@ -1352,6 +1510,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       body: JSON.stringify({ active: !member.active }),
     });
     loadAdminData();
+  };
+
+  const beginEditStaffPerms = (member: AuthUser) => {
+    if (member.role === 'owner') return;
+    setEditingStaffId(member.id);
+    setEditingStaffPerms({ ...DEFAULT_STAFF_PERMISSIONS, ...member.permissions });
+    setStaffMsg(null);
+  };
+
+  const handleSaveStaffPerms = async (memberId: number) => {
+    if (!authToken || staffUpdateBusy) return;
+    setStaffUpdateBusy(true);
+    setStaffMsg(null);
+    try {
+      const res = await fetch(`/api/admin/staff/${memberId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ permissions: editingStaffPerms }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStaffMsg(data.error || 'Could not update staff permissions.');
+        return;
+      }
+      setEditingStaffId(null);
+      setStaffMsg(`Updated access for ${data.user?.email || 'staff member'}.`);
+      await loadAdminData();
+    } catch {
+      setStaffMsg('Network error updating staff permissions.');
+    } finally {
+      setStaffUpdateBusy(false);
+    }
   };
 
   const handleUpdateRegion = async (reg: RegionConfig) => {
@@ -1525,12 +1718,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <Lock className="w-5 h-5" />
               <div>
                 <h1 className="text-base font-semibold uppercase tracking-wide">
-                  {needsOwnerClaim ? 'First-Run Owner Setup' : 'Owner & Staff Backend'}
+                  {needsOwnerClaim ? 'Welcome to Monte Napoleone' : 'Boutique Control Room'}
                 </h1>
               <p className="text-xs text-neutral-500">
                 {needsOwnerClaim
-                  ? 'Claim the initial Owner account to manage regional pricing, DHL, media, and staff roles.'
-                  : 'Sign in with your Owner or Staff credentials.'}
+                  ? 'Create your owner account to manage the atelier, collections, and client experience.'
+                  : 'Sign in to manage collections, orders, and the client experience.'}
               </p>
             </div>
           </div>
@@ -1590,8 +1783,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ) : showPasswordReset ? (
             <form onSubmit={handleResetOwnerPassword} className="space-y-4">
               <p className="text-[11px] text-neutral-500 leading-relaxed">
-                Reset the Owner password using the server <span className="font-mono-tabular">ADMIN_PASSCODE</span>.
-                You will be signed in immediately after a successful reset.
+                Recover owner access with your boutique recovery code. You will be signed in immediately after a
+                successful reset.
               </p>
               <div>
                 <label htmlFor="reset-owner-email" className="block text-xs text-neutral-600 mb-1">
@@ -1608,7 +1801,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
               <div>
                 <label htmlFor="reset-admin-passcode" className="block text-xs text-neutral-600 mb-1">
-                  ADMIN_PASSCODE
+                  Boutique Recovery Code
                 </label>
                 <input
                   id="reset-admin-passcode"
@@ -1686,7 +1879,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 disabled={authBusy}
                 className="w-full py-3 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-wider font-medium cursor-pointer"
               >
-                {authBusy ? 'Signing In...' : 'Sign In to Backend'}
+                {authBusy ? 'Signing In...' : 'Enter the Boutique'}
               </button>
               {hasEnvPasscode && (
                 <button
@@ -1697,7 +1890,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }}
                   className="w-full text-[11px] text-neutral-500 hover:text-[#142B4E] cursor-pointer"
                 >
-                  Forgot password? Reset Owner with ADMIN_PASSCODE
+                  Forgot password? Recover owner access
                 </button>
               )}
             </form>
@@ -1709,7 +1902,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   const navTabs: Array<{ id: AdminTab; label: string; icon: React.ReactNode; visible: boolean }> = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" />, visible: true },
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+      visible:
+        hasPermission(authUser, 'manage_orders') ||
+        hasPermission(authUser, 'manage_pricing') ||
+        hasPermission(authUser, 'manage_inventory') ||
+        hasPermission(authUser, 'manage_products'),
+    },
     {
       id: 'reports',
       label: 'Reports & Analytics',
@@ -1736,7 +1938,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
     {
       id: 'categories',
-      label: 'Categories & WP Import',
+      label: 'Categories & Import',
       icon: <FolderTree className="w-4 h-4" />,
       visible:
         hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
@@ -1752,7 +1954,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
     {
       id: 'stock',
-      label: 'Stock & Ledger',
+      label: 'Stock & Inventory',
       icon: <Boxes className="w-4 h-4" />,
       visible: hasPermission(authUser, 'manage_inventory'),
     },
@@ -1824,9 +2026,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
     {
       id: 'staff',
-      label: 'Staff & RBAC',
+      label: 'Staff & Access',
       icon: <Users className="w-4 h-4" />,
       visible: hasPermission(authUser, 'manage_staff'),
+    },
+    {
+      id: 'profile',
+      label: 'My Profile',
+      icon: <UserRound className="w-4 h-4" />,
+      visible: true,
     },
     {
       id: 'settings',
@@ -1851,7 +2059,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const visibleNavTabs = navTabs.filter((t) => t.visible);
   const safeActiveTab: AdminTab = visibleNavTabs.some((t) => t.id === activeTab)
     ? activeTab
-    : 'overview';
+    : visibleNavTabs[0]?.id || 'profile';
 
   const chartSeries = overview?.dailySeries || [];
   const chartMaxVal = Math.max(
@@ -1942,6 +2150,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return (
     <div className="min-h-screen bg-[#F5F7FA]">
       {renderAdminTopBar(authUser)}
+
+      {adminDataLoading && (
+        <div className="fixed inset-0 z-50 bg-black/20 backdrop-blur-[1px] flex items-center justify-center pointer-events-auto">
+          <div className="bg-white border border-neutral-200 px-5 py-4 flex items-center gap-3 shadow-lg">
+            <Loader2 className="w-5 h-5 text-[#142B4E] animate-spin" />
+            <span className="text-xs font-medium text-[#142B4E] uppercase tracking-wider">
+              Loading workspace…
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Mobile sticky admin nav trigger */}
       <div className="lg:hidden sticky top-14 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur-sm">
@@ -2344,7 +2563,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span>Product CSV Import</span>
                         {isWooCommerceCsvHeader(csvText) && (
                           <span className="px-2 py-0.5 bg-[#0284C7] text-white text-[10px]">
-                            WooCommerce Detected
+                            Catalog Export Detected
                           </span>
                         )}
                         {csvFileName && (
@@ -2354,7 +2573,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] text-neutral-500 mt-1 max-w-2xl">
-                        1) Choose your WooCommerce export · 2) Confirm options · 3) Import.
+                        1) Choose your product export CSV · 2) Confirm options · 3) Import.
                         Image URLs (including <code className="font-mono-tabular">Image URL</code> /
                         Gallery columns) are saved into Media Library as local{' '}
                         <code className="font-mono-tabular">/uploads</code> files for SEO.
@@ -2383,7 +2602,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <label className="flex flex-col items-center justify-center gap-2 border border-dashed border-[#142B4E]/40 bg-white px-4 py-8 cursor-pointer hover:bg-[#142B4E]/[0.03] transition-colors">
                     <span className="text-sm font-medium text-[#142B4E]">
-                      {csvFileName ? 'Replace CSV file' : 'Drop or choose your WooCommerce .csv'}
+                      {csvFileName ? 'Replace CSV file' : 'Drop or choose your product .csv'}
                     </span>
                     <span className="text-[11px] text-neutral-500">
                       Accepts Product Export CSV with Image URL / Gallery Image URLs columns
@@ -2443,7 +2662,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <span>
                         <strong className="font-medium">Save images locally</strong>
                         <span className="block text-neutral-500">
-                          Copy WordPress uploads into Media Library (recommended)
+                          Copy legacy uploads into Media Library (recommended)
                         </span>
                       </span>
                     </label>
@@ -3016,7 +3235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          {/* HIERARCHICAL CATEGORIES, WORDPRESS WXR IMPORT & DRAG-DROP REORDER */}
+          {/* HIERARCHICAL CATEGORIES & DRAG-DROP REORDER */}
           {safeActiveTab === 'categories' &&
             authToken &&
             (hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings')) && (
@@ -3632,7 +3851,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             );
           })()}
 
-          {/* WORDPRESS-STYLE MEDIA LIBRARY */}
+          {/* MEDIA LIBRARY */}
           {safeActiveTab === 'media' && authToken && hasPermission(authUser, 'manage_media') && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
@@ -3641,7 +3860,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Media Library & Imported Product Assets
                   </h1>
                   <p className="text-xs text-neutral-500 mt-0.5">
-                    Local uploaded and WooCommerce-downloaded images saved cleanly in server folders.
+                    Local uploaded and imported catalog images saved cleanly in server folders.
                   </p>
                 </div>
                 <button
@@ -3943,7 +4162,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="lg:col-span-7 space-y-3">
                   {staffList.map((member) => (
                     <div key={member.id} className="border border-neutral-200 bg-white p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div>
                           <span className="font-semibold text-sm">{member.name}</span>
                           <span className="ml-2 px-2 py-0.5 bg-[#142B4E]/10 text-[#142B4E] uppercase text-[10px] font-semibold">
@@ -3951,27 +4170,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </span>
                         </div>
                         {member.role !== 'owner' && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStaffActive(member)}
-                            className={`px-2.5 py-1 border text-[11px] cursor-pointer ${
-                              member.active
-                                ? 'border-neutral-300 text-neutral-700 hover:bg-neutral-100'
-                                : 'border-red-300 text-red-700 bg-red-50'
-                            }`}
-                          >
-                            {member.active ? 'Active (Suspend)' : 'Suspended (Restore)'}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                editingStaffId === member.id
+                                  ? setEditingStaffId(null)
+                                  : beginEditStaffPerms(member)
+                              }
+                              className="px-2.5 py-1 border border-neutral-300 text-neutral-700 hover:bg-neutral-100 text-[11px] cursor-pointer"
+                            >
+                              {editingStaffId === member.id ? 'Cancel' : 'Edit Access'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStaffActive(member)}
+                              className={`px-2.5 py-1 border text-[11px] cursor-pointer ${
+                                member.active
+                                  ? 'border-neutral-300 text-neutral-700 hover:bg-neutral-100'
+                                  : 'border-red-300 text-red-700 bg-red-50'
+                              }`}
+                            >
+                              {member.active ? 'Active (Suspend)' : 'Suspended (Restore)'}
+                            </button>
+                          </div>
                         )}
                       </div>
                       <div className="text-neutral-500">{member.email}</div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-neutral-600">
-                        {PERMISSION_LABELS.filter((p) => member.permissions[p.key]).map((p) => (
-                          <span key={p.key} className="bg-neutral-100 px-2 py-0.5">
-                            {p.label}
-                          </span>
-                        ))}
-                      </div>
+                      {editingStaffId === member.id ? (
+                        <div className="space-y-2 pt-2 border-t border-neutral-100">
+                          {PERMISSION_LABELS.map((perm) => (
+                            <label key={perm.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editingStaffPerms[perm.key]}
+                                onChange={(e) =>
+                                  setEditingStaffPerms((prev) => ({
+                                    ...prev,
+                                    [perm.key]: e.target.checked,
+                                  }))
+                                }
+                                className="accent-[#142B4E]"
+                              />
+                              <span>{perm.label}</span>
+                            </label>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={staffUpdateBusy}
+                            onClick={() => handleSaveStaffPerms(member.id)}
+                            className="mt-1 px-3 py-1.5 bg-[#142B4E] text-white text-[11px] uppercase tracking-wider cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+                          >
+                            {staffUpdateBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                            {staffUpdateBusy ? 'Saving…' : 'Save Access'}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-neutral-600">
+                          {PERMISSION_LABELS.filter((p) => member.permissions[p.key]).map((p) => (
+                            <span key={p.key} className="bg-neutral-100 px-2 py-0.5">
+                              {p.label}
+                            </span>
+                          ))}
+                          {PERMISSION_LABELS.every((p) => !member.permissions[p.key]) && (
+                            <span className="text-amber-700">No modules granted</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -4032,12 +4297,97 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <button
                     type="submit"
-                    className="w-full py-2.5 bg-[#142B4E] text-white text-xs uppercase tracking-wider font-medium cursor-pointer"
+                    disabled={staffBusy}
+                    className="w-full py-2.5 bg-[#142B4E] text-white text-xs uppercase tracking-wider font-medium cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
                   >
-                    Create Staff Account
+                    {staffBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {staffBusy ? 'Creating Staff...' : 'Create Staff Account'}
                   </button>
                 </form>
               </div>
+            </div>
+          )}
+
+          {/* MY PROFILE */}
+          {safeActiveTab === 'profile' && (
+            <div className="space-y-6">
+              <div className="border-b border-neutral-200 pb-3">
+                <h1 className="text-base font-semibold uppercase tracking-wide">My Profile</h1>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Update your name, email, and password for this boutique account.
+                </p>
+              </div>
+              <form
+                onSubmit={handleSaveProfile}
+                className="max-w-lg border border-neutral-200 bg-white p-5 space-y-4"
+              >
+                <div>
+                  <label htmlFor="profile-name" className="block text-xs text-neutral-600 mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    id="profile-name"
+                    required
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-neutral-300 outline-none focus:border-[#142B4E]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-email" className="block text-xs text-neutral-600 mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    id="profile-email"
+                    type="email"
+                    required
+                    value={profileEmail}
+                    onChange={(e) => setProfileEmail(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-neutral-300 outline-none focus:border-[#142B4E]"
+                  />
+                </div>
+                <div className="pt-2 border-t border-neutral-100 space-y-3">
+                  <div className="text-[11px] uppercase tracking-wider text-neutral-500">
+                    Change Password (optional)
+                  </div>
+                  <div>
+                    <label htmlFor="profile-current-pass" className="block text-xs text-neutral-600 mb-1">
+                      Current Password
+                    </label>
+                    <input
+                      id="profile-current-pass"
+                      type="password"
+                      value={profileCurrentPassword}
+                      onChange={(e) => setProfileCurrentPassword(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-neutral-300 outline-none focus:border-[#142B4E]"
+                      autoComplete="current-password"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="profile-new-pass" className="block text-xs text-neutral-600 mb-1">
+                      New Password (min 6 characters)
+                    </label>
+                    <input
+                      id="profile-new-pass"
+                      type="password"
+                      minLength={6}
+                      value={profileNewPassword}
+                      onChange={(e) => setProfileNewPassword(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-neutral-300 outline-none focus:border-[#142B4E]"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                </div>
+                {profileMsg && <div className="text-xs text-[#142B4E] font-medium">{profileMsg}</div>}
+                <button
+                  type="submit"
+                  disabled={profileBusy}
+                  className="w-full py-2.5 bg-[#142B4E] text-white text-xs uppercase tracking-wider font-medium cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                >
+                  {profileBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {profileBusy ? 'Saving Profile...' : 'Save Profile'}
+                </button>
+              </form>
             </div>
           )}
 

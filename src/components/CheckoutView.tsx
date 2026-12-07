@@ -1112,8 +1112,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             <button
               type="submit"
               disabled={submitting || availableMethods.length === 0 || !paymentMethod}
-              className="w-full py-3.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.16em] font-medium transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full py-3.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.16em] font-medium transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
+              {submitting && (
+                <span
+                  className="inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"
+                  aria-hidden
+                />
+              )}
               {submitting
                 ? paymentMethod === 'vipps' || paymentMethod === 'stripe' || paymentMethod === 'paypal'
                   ? 'Redirecting to payment...'

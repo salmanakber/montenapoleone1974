@@ -170,13 +170,14 @@ export const DEFAULT_PROMO_POPUP_SETTINGS: PromotionPopupSettings = {
   button_vn: 'NHẬN ƯU ĐÃI 10%',
 };
 
+/** New staff start with zero access — owner must grant each permission explicitly. */
 export const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
-  manage_products: true,
-  manage_inventory: true,
+  manage_products: false,
+  manage_inventory: false,
   manage_pricing: false,
-  manage_orders: true,
-  manage_media: true,
-  manage_b2b: true,
+  manage_orders: false,
+  manage_media: false,
+  manage_b2b: false,
   manage_staff: false,
   manage_settings: false,
 };

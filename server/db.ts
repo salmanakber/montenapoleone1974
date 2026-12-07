@@ -269,6 +269,34 @@ export function initializeDatabase(): void {
       reason TEXT NOT NULL,
       reference_id TEXT NOT NULL DEFAULT '',
       actor_email TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      supplier_id INTEGER,
+      warehouse_id INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS warehouses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      region_code TEXT NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      contact_name TEXT NOT NULL DEFAULT '',
+      contact_email TEXT NOT NULL DEFAULT '',
+      contact_phone TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS suppliers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      contact_name TEXT NOT NULL DEFAULT '',
+      contact_email TEXT NOT NULL DEFAULT '',
+      contact_phone TEXT NOT NULL DEFAULT '',
+      country TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -421,6 +449,8 @@ export function initializeDatabase(): void {
   ensureColumn('product_localizations', 'seo_title', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('product_localizations', 'seo_description', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('product_localizations', 'seo_keywords', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('stock_movements', 'supplier_id', 'INTEGER');
+  ensureColumn('stock_movements', 'warehouse_id', 'INTEGER');
   db.exec(
     "UPDATE products SET category_slugs_json = json_array(category_slug) WHERE category_slugs_json = '[]' OR category_slugs_json = ''"
   );
@@ -1510,6 +1540,109 @@ function seedInitialData(): void {
         }
       }
     }
+  }
+
+  const existingWarehouses = db
+    .prepare('SELECT COUNT(*) AS count FROM warehouses')
+    .get() as { count: number };
+  if (existingWarehouses.count === 0) {
+    const regions = db
+      .prepare('SELECT code, warehouse_name FROM regions ORDER BY code ASC')
+      .all() as Array<{ code: string; warehouse_name: string }>;
+    const insertWh = db.prepare(`
+      INSERT INTO warehouses (
+        code, name, region_code, address, contact_name, contact_email, contact_phone, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+    `);
+    const warehouseMeta: Record<
+      string,
+      { code: string; address: string; contact_name: string; contact_email: string; contact_phone: string }
+    > = {
+      en: {
+        code: 'WH-TV-GLOBAL',
+        address: 'Via Monte Napoleone Atelier, Treviso, Italy',
+        contact_name: 'Warehouse Ops — Treviso',
+        contact_email: 'warehouse.en@montenapoleone1974.com',
+        contact_phone: '+39 0422 000 100',
+      },
+      no: {
+        code: 'WH-OSLO',
+        address: 'Maridalsveien 87, Oslo, Norway',
+        contact_name: 'Oslo Showroom Desk',
+        contact_email: 'warehouse.no@montenapoleone1974.com',
+        contact_phone: '+47 22 00 00 10',
+      },
+      it: {
+        code: 'WH-TV-ATELIER',
+        address: 'Atelier Warehouse, Treviso, Italy',
+        contact_name: 'Atelier Logistics',
+        contact_email: 'warehouse.it@montenapoleone1974.com',
+        contact_phone: '+39 0422 000 200',
+      },
+      vn: {
+        code: 'WH-HCM',
+        address: 'Ho Chi Minh City Dispatch Hub, Vietnam',
+        contact_name: 'Saigon Dispatch',
+        contact_email: 'warehouse.vn@montenapoleone1974.com',
+        contact_phone: '+84 28 0000 1000',
+      },
+    };
+    for (const region of regions) {
+      const meta = warehouseMeta[region.code] || {
+        code: `WH-${region.code.toUpperCase()}`,
+        address: '',
+        contact_name: '',
+        contact_email: '',
+        contact_phone: '',
+      };
+      insertWh.run(
+        meta.code,
+        region.warehouse_name || `Warehouse ${region.code.toUpperCase()}`,
+        region.code,
+        meta.address,
+        meta.contact_name,
+        meta.contact_email,
+        meta.contact_phone
+      );
+    }
+  }
+
+  const existingSuppliers = db
+    .prepare('SELECT COUNT(*) AS count FROM suppliers')
+    .get() as { count: number };
+  if (existingSuppliers.count === 0) {
+    const insertSupplier = db.prepare(`
+      INSERT INTO suppliers (
+        code, name, contact_name, contact_email, contact_phone, country, notes, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+    `);
+    insertSupplier.run(
+      'SUP-VENETO-MILLS',
+      'Veneto Textile Mills',
+      'Marco Bellini',
+      'marco@venetomills.it',
+      '+39 0422 555 010',
+      'Italy',
+      'Primary two-ply cotton and linen fabric supplier for Treviso atelier.'
+    );
+    insertSupplier.run(
+      'SUP-NORDIC-FULFILL',
+      'Nordic Fulfillment Partners',
+      'Ingrid Solberg',
+      'ingrid@nordicfulfill.no',
+      '+47 21 00 44 20',
+      'Norway',
+      'Regional restock and last-mile staging for Oslo showroom.'
+    );
+    insertSupplier.run(
+      'SUP-ASIA-DISPATCH',
+      'Asia Dispatch Co.',
+      'Lan Nguyen',
+      'lan@asiadispatch.vn',
+      '+84 28 3822 1100',
+      'Vietnam',
+      'Secondary supplier for VN hub replenishment and packaging.'
+    );
   }
 
   const existingMovements = db

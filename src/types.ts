@@ -113,6 +113,32 @@ export interface ProductVariant {
   active: boolean;
 }
 
+export interface Warehouse {
+  id: number;
+  code: string;
+  name: string;
+  region_code: RegionCode | string;
+  address: string;
+  contact_name: string;
+  contact_email: string;
+  contact_phone: string;
+  active: number | boolean;
+  created_at: string;
+}
+
+export interface Supplier {
+  id: number;
+  code: string;
+  name: string;
+  contact_name: string;
+  contact_email: string;
+  contact_phone: string;
+  country: string;
+  notes: string;
+  active: number | boolean;
+  created_at: string;
+}
+
 export interface StockMovement {
   id: number;
   product_id: number;
@@ -126,6 +152,12 @@ export interface StockMovement {
   reference_id: string;
   actor_email: string;
   created_at: string;
+  warehouse_id?: number | null;
+  supplier_id?: number | null;
+  warehouse_code?: string | null;
+  warehouse_name?: string | null;
+  supplier_code?: string | null;
+  supplier_name?: string | null;
 }
 
 export interface CountryMetric {
@@ -822,6 +854,7 @@ export type AdminTab =
   | 'b2b'
   | 'newsletter'
   | 'staff'
+  | 'profile'
   | 'settings'
   | 'credentials'
   | 'database';

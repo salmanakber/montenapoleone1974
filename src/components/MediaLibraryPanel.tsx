@@ -431,7 +431,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           <UploadCloud className="w-6 h-6 text-[#142B4E] shrink-0" />
           <div>
             <div className="text-xs font-semibold text-[#1A1A1A]">
-              WordPress-Style Media Library · Drag & Drop JPG, PNG, WebP (max 8MB)
+              Media Library · Drag & Drop JPG, PNG, WebP (max 8MB)
             </div>
             <div className="text-[11px] text-neutral-500">
               Files are stored cleanly on the Node.js server and ready for products, hero sliders, and

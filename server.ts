@@ -25,12 +25,14 @@ import {
 import {
   createSession,
   extractBearerToken,
+  getUserById,
   getUserByToken,
   hashPassword,
   logAudit,
   mapUserRow,
   requireAuth,
   requirePermission,
+  requireAnyPermission,
   requireStaffOrOwner,
   verifyPassword,
   type AuthedRequest,
@@ -2750,7 +2752,7 @@ app.post('/api/auth/reset-owner-password', (req, res) => {
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
   if (!envPasscode) {
     res.status(403).json({
-      error: 'Set ADMIN_PASSCODE in server .env to enable emergency owner password reset.',
+      error: 'Boutique recovery is not configured. Ask your technical partner to enable owner recovery.',
     });
     return;
   }
@@ -3070,11 +3072,66 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+/** Signed-in owner/staff: update own name, email, and/or password. */
+app.patch('/api/auth/profile', requireStaffOrOwner, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+
+  if (!name || name.length < 2) {
+    res.status(400).json({ error: 'Please enter your full name.' });
+    return;
+  }
+  if (!email || !email.includes('@')) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+
+  const existing = db
+    .prepare('SELECT id, email FROM users WHERE lower(email) = lower(?) AND id != ?')
+    .get(email, user.id) as { id: number } | undefined;
+  if (existing) {
+    res.status(400).json({ error: 'That email is already in use by another account.' });
+    return;
+  }
+
+  if (newPassword) {
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: 'New password must be at least 6 characters.' });
+      return;
+    }
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id) as
+      | { password_hash: string }
+      | undefined;
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+      res.status(400).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    db.prepare('UPDATE users SET name = ?, email = ?, password_hash = ? WHERE id = ?').run(
+      name,
+      email,
+      hashPassword(newPassword),
+      user.id
+    );
+  } else {
+    db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(name, email, user.id);
+  }
+
+  logAudit(user, 'PROFILE_UPDATED', `user:${user.id}`, email);
+  const refreshed = getUserById(user.id);
+  res.json({ ok: true, user: refreshed });
+});
+
 // ---------------------------------------------------------------------------
 // PROTECTED STAFF & OWNER ADMIN ROUTES
 // ---------------------------------------------------------------------------
 
-app.get('/api/admin/overview', requireStaffOrOwner, (_req, res) => {
+app.get(
+  '/api/admin/overview',
+  requireAnyPermission('manage_orders', 'manage_pricing', 'manage_inventory', 'manage_products'),
+  (_req, res) => {
   const regionStats = db
     .prepare(
       `SELECT r.code AS region_code, r.currency_code, COUNT(o.id) AS order_count,
@@ -3160,7 +3217,10 @@ app.get('/api/admin/overview', requireStaffOrOwner, (_req, res) => {
   });
 });
 
-app.get('/api/admin/products', requireStaffOrOwner, (_req, res) => {
+app.get(
+  '/api/admin/products',
+  requireAnyPermission('manage_products', 'manage_inventory', 'manage_pricing'),
+  (_req, res) => {
   const products = db.prepare('SELECT * FROM products ORDER BY id DESC').all() as Array<Record<string, unknown>>;
   const locs = db.prepare('SELECT * FROM product_localizations').all() as Array<Record<string, unknown>>;
   const allVariants = db
@@ -3513,14 +3573,12 @@ app.post('/api/admin/products/:id/duplicate', requirePermission('manage_products
   }
 });
 
-app.put('/api/admin/products/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.put(
+  '/api/admin/products/:id',
+  requireAnyPermission('manage_products', 'manage_pricing', 'manage_inventory'),
+  (req: AuthedRequest, res) => {
   const productId = Number(req.params.id);
   const user = req.authUser!;
-  if (!user.permissions.manage_products && !user.permissions.manage_pricing && !user.permissions.manage_inventory && user.role !== 'owner') {
-    res.status(403).json({ error: 'Insufficient permissions to update product' });
-    return;
-  }
-
   const b = req.body || {};
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(productId) as Record<string, unknown> | undefined;
   if (!existing) {
@@ -5826,7 +5884,10 @@ app.post('/api/admin/import/woocommerce', requireStaffOrOwner, async (req: Authe
 // BULK PRODUCT EDITOR, VARIANT MATRIX, STOCK LEDGER, TAILORING SPECS & REPORTS
 // ---------------------------------------------------------------------------
 
-app.post('/api/admin/products/bulk-update', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post(
+  '/api/admin/products/bulk-update',
+  requireAnyPermission('manage_products', 'manage_pricing', 'manage_inventory'),
+  (req: AuthedRequest, res) => {
   const user = req.authUser!;
   const canEditProduct = hasPermission(user, 'manage_products');
   const canEditPrice = hasPermission(user, 'manage_pricing');
@@ -5928,7 +5989,10 @@ app.post('/api/admin/products/bulk-update', requireStaffOrOwner, (req: AuthedReq
   res.json({ ok: true, updatedCount });
 });
 
-app.get('/api/admin/variants', requireStaffOrOwner, (req, res) => {
+app.get(
+  '/api/admin/variants',
+  requireAnyPermission('manage_products', 'manage_pricing', 'manage_inventory'),
+  (req, res) => {
   const productId = req.query.productId ? Number(req.query.productId) : null;
   const rows = productId
     ? db.prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY fit ASC, size_label ASC').all(productId)
@@ -5941,7 +6005,10 @@ app.get('/api/admin/variants', requireStaffOrOwner, (req, res) => {
   });
 });
 
-app.post('/api/admin/variants/bulk', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post(
+  '/api/admin/variants/bulk',
+  requireAnyPermission('manage_products', 'manage_pricing', 'manage_inventory'),
+  (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_pricing') && !hasPermission(user, 'manage_inventory')) {
     res.status(403).json({ error: 'Insufficient permissions to update variations.' });
@@ -6068,9 +6135,267 @@ app.post('/api/admin/variants/bulk', requireStaffOrOwner, (req: AuthedRequest, r
   res.json({ ok: true, affected, matchedProducts: resolvedProductIds.length });
 });
 
+app.get('/api/admin/warehouses', requirePermission('manage_inventory'), (_req, res) => {
+  const warehouses = db
+    .prepare('SELECT * FROM warehouses ORDER BY region_code ASC, name ASC')
+    .all();
+  res.json({ warehouses });
+});
+
+app.post('/api/admin/warehouses', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const name = String(req.body?.name || '').trim();
+  const regionCode = parseRegion(req.body?.region_code || req.body?.regionCode);
+  const address = String(req.body?.address || '').trim();
+  const contactName = String(req.body?.contact_name || '').trim();
+  const contactEmail = String(req.body?.contact_email || '').trim();
+  const contactPhone = String(req.body?.contact_phone || '').trim();
+  const active = req.body?.active === undefined ? 1 : req.body.active ? 1 : 0;
+
+  if (!code || !name) {
+    res.status(400).json({ error: 'Warehouse code and name are required.' });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id FROM warehouses WHERE UPPER(code) = ?').get(code);
+  if (existing) {
+    res.status(409).json({ error: 'Warehouse code already exists.' });
+    return;
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO warehouses (
+        code, name, region_code, address, contact_name, contact_email, contact_phone, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(code, name, regionCode, address, contactName, contactEmail, contactPhone, active);
+
+  const warehouse = db.prepare('SELECT * FROM warehouses WHERE id = ?').get(info.lastInsertRowid);
+  logAudit(user, 'WAREHOUSE_CREATED', code, name);
+  res.status(201).json({ warehouse });
+});
+
+app.patch('/api/admin/warehouses/:id', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM warehouses WHERE id = ?').get(id) as
+    | Record<string, unknown>
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Warehouse not found' });
+    return;
+  }
+
+  const nextCode =
+    req.body?.code !== undefined ? String(req.body.code).trim().toUpperCase() : String(existing.code);
+  const nextName =
+    req.body?.name !== undefined ? String(req.body.name).trim() : String(existing.name);
+  const nextRegion =
+    req.body?.region_code !== undefined || req.body?.regionCode !== undefined
+      ? parseRegion(req.body?.region_code || req.body?.regionCode)
+      : String(existing.region_code);
+  const nextAddress =
+    req.body?.address !== undefined ? String(req.body.address).trim() : String(existing.address || '');
+  const nextContactName =
+    req.body?.contact_name !== undefined
+      ? String(req.body.contact_name).trim()
+      : String(existing.contact_name || '');
+  const nextContactEmail =
+    req.body?.contact_email !== undefined
+      ? String(req.body.contact_email).trim()
+      : String(existing.contact_email || '');
+  const nextContactPhone =
+    req.body?.contact_phone !== undefined
+      ? String(req.body.contact_phone).trim()
+      : String(existing.contact_phone || '');
+  const nextActive =
+    req.body?.active !== undefined ? (req.body.active ? 1 : 0) : Number(existing.active);
+
+  if (!nextCode || !nextName) {
+    res.status(400).json({ error: 'Warehouse code and name are required.' });
+    return;
+  }
+
+  const clash = db
+    .prepare('SELECT id FROM warehouses WHERE UPPER(code) = ? AND id != ?')
+    .get(nextCode, id);
+  if (clash) {
+    res.status(409).json({ error: 'Warehouse code already exists.' });
+    return;
+  }
+
+  db.prepare(
+    `UPDATE warehouses SET
+      code = ?, name = ?, region_code = ?, address = ?,
+      contact_name = ?, contact_email = ?, contact_phone = ?, active = ?
+     WHERE id = ?`
+  ).run(
+    nextCode,
+    nextName,
+    nextRegion,
+    nextAddress,
+    nextContactName,
+    nextContactEmail,
+    nextContactPhone,
+    nextActive,
+    id
+  );
+
+  const warehouse = db.prepare('SELECT * FROM warehouses WHERE id = ?').get(id);
+  logAudit(user, 'WAREHOUSE_UPDATED', nextCode, `Active: ${Boolean(nextActive)}`);
+  res.json({ warehouse });
+});
+
+app.get('/api/admin/suppliers', requirePermission('manage_inventory'), (_req, res) => {
+  const suppliers = db.prepare('SELECT * FROM suppliers ORDER BY name ASC').all();
+  res.json({ suppliers });
+});
+
+app.post('/api/admin/suppliers', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const name = String(req.body?.name || '').trim();
+  const contactName = String(req.body?.contact_name || '').trim();
+  const contactEmail = String(req.body?.contact_email || '').trim();
+  const contactPhone = String(req.body?.contact_phone || '').trim();
+  const country = String(req.body?.country || '').trim();
+  const notes = String(req.body?.notes || '').trim();
+  const active = req.body?.active === undefined ? 1 : req.body.active ? 1 : 0;
+
+  if (!code || !name) {
+    res.status(400).json({ error: 'Supplier code and name are required.' });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id FROM suppliers WHERE UPPER(code) = ?').get(code);
+  if (existing) {
+    res.status(409).json({ error: 'Supplier code already exists.' });
+    return;
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO suppliers (
+        code, name, contact_name, contact_email, contact_phone, country, notes, active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(code, name, contactName, contactEmail, contactPhone, country, notes, active);
+
+  const supplier = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(info.lastInsertRowid);
+  logAudit(user, 'SUPPLIER_CREATED', code, name);
+  res.status(201).json({ supplier });
+});
+
+app.patch('/api/admin/suppliers/:id', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(id) as
+    | Record<string, unknown>
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Supplier not found' });
+    return;
+  }
+
+  const nextCode =
+    req.body?.code !== undefined ? String(req.body.code).trim().toUpperCase() : String(existing.code);
+  const nextName =
+    req.body?.name !== undefined ? String(req.body.name).trim() : String(existing.name);
+  const nextContactName =
+    req.body?.contact_name !== undefined
+      ? String(req.body.contact_name).trim()
+      : String(existing.contact_name || '');
+  const nextContactEmail =
+    req.body?.contact_email !== undefined
+      ? String(req.body.contact_email).trim()
+      : String(existing.contact_email || '');
+  const nextContactPhone =
+    req.body?.contact_phone !== undefined
+      ? String(req.body.contact_phone).trim()
+      : String(existing.contact_phone || '');
+  const nextCountry =
+    req.body?.country !== undefined ? String(req.body.country).trim() : String(existing.country || '');
+  const nextNotes =
+    req.body?.notes !== undefined ? String(req.body.notes).trim() : String(existing.notes || '');
+  const nextActive =
+    req.body?.active !== undefined ? (req.body.active ? 1 : 0) : Number(existing.active);
+
+  if (!nextCode || !nextName) {
+    res.status(400).json({ error: 'Supplier code and name are required.' });
+    return;
+  }
+
+  const clash = db
+    .prepare('SELECT id FROM suppliers WHERE UPPER(code) = ? AND id != ?')
+    .get(nextCode, id);
+  if (clash) {
+    res.status(409).json({ error: 'Supplier code already exists.' });
+    return;
+  }
+
+  db.prepare(
+    `UPDATE suppliers SET
+      code = ?, name = ?, contact_name = ?, contact_email = ?, contact_phone = ?,
+      country = ?, notes = ?, active = ?
+     WHERE id = ?`
+  ).run(
+    nextCode,
+    nextName,
+    nextContactName,
+    nextContactEmail,
+    nextContactPhone,
+    nextCountry,
+    nextNotes,
+    nextActive,
+    id
+  );
+
+  const supplier = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(id);
+  logAudit(user, 'SUPPLIER_UPDATED', nextCode, `Active: ${Boolean(nextActive)}`);
+  res.json({ supplier });
+});
+
 app.get('/api/admin/stock/movements', requirePermission('manage_inventory'), (_req, res) => {
-  const movements = db.prepare('SELECT * FROM stock_movements ORDER BY id DESC LIMIT 120').all();
+  const movements = db
+    .prepare(
+      `SELECT sm.*,
+        w.code AS warehouse_code,
+        w.name AS warehouse_name,
+        s.code AS supplier_code,
+        s.name AS supplier_name
+       FROM stock_movements sm
+       LEFT JOIN warehouses w ON w.id = sm.warehouse_id
+       LEFT JOIN suppliers s ON s.id = sm.supplier_id
+       ORDER BY sm.id DESC
+       LIMIT 120`
+    )
+    .all();
   res.json({ movements });
+});
+
+app.get('/api/admin/stock/summary', requirePermission('manage_inventory'), (_req, res) => {
+  const products = db
+    .prepare(
+      `SELECT
+        p.id,
+        p.sku,
+        COALESCE(pl_en.title, p.sku) AS title,
+        COALESCE(pl_en.stock_qty, 0) AS stock_en,
+        COALESCE(pl_no.stock_qty, 0) AS stock_no,
+        COALESCE(pl_it.stock_qty, 0) AS stock_it,
+        COALESCE(pl_vn.stock_qty, 0) AS stock_vn
+       FROM products p
+       LEFT JOIN product_localizations pl_en ON pl_en.product_id = p.id AND pl_en.region_code = 'en'
+       LEFT JOIN product_localizations pl_no ON pl_no.product_id = p.id AND pl_no.region_code = 'no'
+       LEFT JOIN product_localizations pl_it ON pl_it.product_id = p.id AND pl_it.region_code = 'it'
+       LEFT JOIN product_localizations pl_vn ON pl_vn.product_id = p.id AND pl_vn.region_code = 'vn'
+       WHERE p.active = 1
+       ORDER BY p.sku ASC`
+    )
+    .all();
+  res.json({ products });
 });
 
 app.post('/api/admin/stock/adjust', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
@@ -6080,6 +6405,40 @@ app.post('/api/admin/stock/adjust', requirePermission('manage_inventory'), (req:
   const mode = req.body?.mode === 'delta' ? 'delta' : 'set';
   const rawQty = Math.floor(Number(req.body?.qty ?? 0));
   const reason = String(req.body?.reason || 'manual_warehouse_count').trim();
+  const warehouseIdRaw = req.body?.warehouse_id ?? req.body?.warehouseId;
+  const supplierIdRaw = req.body?.supplier_id ?? req.body?.supplierId;
+  const warehouseId =
+    warehouseIdRaw === undefined || warehouseIdRaw === null || warehouseIdRaw === ''
+      ? null
+      : Number(warehouseIdRaw);
+  const supplierId =
+    supplierIdRaw === undefined || supplierIdRaw === null || supplierIdRaw === ''
+      ? null
+      : Number(supplierIdRaw);
+
+  if (warehouseId !== null && (!Number.isFinite(warehouseId) || warehouseId <= 0)) {
+    res.status(400).json({ error: 'Invalid warehouse_id' });
+    return;
+  }
+  if (supplierId !== null && (!Number.isFinite(supplierId) || supplierId <= 0)) {
+    res.status(400).json({ error: 'Invalid supplier_id' });
+    return;
+  }
+
+  if (warehouseId !== null) {
+    const warehouse = db.prepare('SELECT id FROM warehouses WHERE id = ?').get(warehouseId);
+    if (!warehouse) {
+      res.status(404).json({ error: 'Warehouse not found' });
+      return;
+    }
+  }
+  if (supplierId !== null) {
+    const supplier = db.prepare('SELECT id FROM suppliers WHERE id = ?').get(supplierId);
+    if (!supplier) {
+      res.status(404).json({ error: 'Supplier not found' });
+      return;
+    }
+  }
 
   const prod = db.prepare('SELECT id, sku FROM products WHERE id = ?').get(productId) as
     | { id: number; sku: string }
@@ -6105,9 +6464,20 @@ app.post('/api/admin/stock/adjust', requirePermission('manage_inventory'), (req:
     );
     db.prepare(
       `INSERT INTO stock_movements (
-        product_id, sku, variant_label, region_code, delta_qty, previous_qty, new_qty, reason, reference_id, actor_email
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'MANUAL', ?)`
-    ).run(productId, prod.sku, regionCode, deltaQty, prevQty, newQty, reason, user.email);
+        product_id, sku, variant_label, region_code, delta_qty, previous_qty, new_qty, reason, reference_id, actor_email, warehouse_id, supplier_id
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?)`
+    ).run(
+      productId,
+      prod.sku,
+      regionCode,
+      deltaQty,
+      prevQty,
+      newQty,
+      reason,
+      user.email,
+      warehouseId,
+      supplierId
+    );
   });
 
   tx();
@@ -6115,7 +6485,145 @@ app.post('/api/admin/stock/adjust', requirePermission('manage_inventory'), (req:
   res.json({ ok: true, previous_qty: prevQty, new_qty: newQty });
 });
 
-app.get('/api/admin/tailoring-specs', requireStaffOrOwner, (_req, res) => {
+app.post('/api/admin/stock/adjust-bulk', requirePermission('manage_inventory'), (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  if (rows.length === 0) {
+    res.status(400).json({ error: 'Provide at least one stock adjustment row.' });
+    return;
+  }
+
+  const results: Array<{
+    sku?: string;
+    productId?: number;
+    regionCode?: string;
+    ok: boolean;
+    error?: string;
+    previous_qty?: number;
+    new_qty?: number;
+  }> = [];
+
+  const findBySku = db.prepare('SELECT id, sku FROM products WHERE UPPER(sku) = ?');
+  const findLoc = db.prepare(
+    'SELECT stock_qty FROM product_localizations WHERE product_id = ? AND region_code = ?'
+  );
+  const updateLoc = db.prepare(
+    'UPDATE product_localizations SET stock_qty = ? WHERE product_id = ? AND region_code = ?'
+  );
+  const insertMv = db.prepare(
+    `INSERT INTO stock_movements (
+      product_id, sku, variant_label, region_code, delta_qty, previous_qty, new_qty, reason, reference_id, actor_email, warehouse_id, supplier_id
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'BULK', ?, ?, ?)`
+  );
+  const findWarehouse = db.prepare('SELECT id FROM warehouses WHERE id = ?');
+  const findSupplier = db.prepare('SELECT id FROM suppliers WHERE id = ?');
+
+  const tx = db.transaction(() => {
+    for (const row of rows) {
+      const sku = String(row?.sku || '').trim();
+      const productId = Number(row?.productId || row?.product_id || 0);
+      const regionCode = parseRegion(row?.regionCode || row?.region_code || 'en');
+      const mode = row?.mode === 'set' ? 'set' : 'delta';
+      const rawQty = Math.floor(Number(row?.qty ?? 0));
+      const reason = String(row?.reason || 'bulk_stock_adjust').trim() || 'bulk_stock_adjust';
+      const warehouseIdRaw = row?.warehouse_id ?? row?.warehouseId;
+      const supplierIdRaw = row?.supplier_id ?? row?.supplierId;
+      const warehouseId =
+        warehouseIdRaw === undefined || warehouseIdRaw === null || warehouseIdRaw === ''
+          ? null
+          : Number(warehouseIdRaw);
+      const supplierId =
+        supplierIdRaw === undefined || supplierIdRaw === null || supplierIdRaw === ''
+          ? null
+          : Number(supplierIdRaw);
+
+      let prod =
+        productId > 0
+          ? (db.prepare('SELECT id, sku FROM products WHERE id = ?').get(productId) as
+              | { id: number; sku: string }
+              | undefined)
+          : undefined;
+      if (!prod && sku) {
+        prod = findBySku.get(sku.toUpperCase()) as { id: number; sku: string } | undefined;
+      }
+      if (!prod) {
+        results.push({ sku, productId: productId || undefined, regionCode, ok: false, error: 'Product not found' });
+        continue;
+      }
+      if (warehouseId !== null) {
+        if (!Number.isFinite(warehouseId) || warehouseId <= 0 || !findWarehouse.get(warehouseId)) {
+          results.push({
+            sku: prod.sku,
+            productId: prod.id,
+            regionCode,
+            ok: false,
+            error: 'Warehouse not found',
+          });
+          continue;
+        }
+      }
+      if (supplierId !== null) {
+        if (!Number.isFinite(supplierId) || supplierId <= 0 || !findSupplier.get(supplierId)) {
+          results.push({
+            sku: prod.sku,
+            productId: prod.id,
+            regionCode,
+            ok: false,
+            error: 'Supplier not found',
+          });
+          continue;
+        }
+      }
+
+      const loc = findLoc.get(prod.id, regionCode) as { stock_qty: number } | undefined;
+      if (!loc) {
+        results.push({
+          sku: prod.sku,
+          productId: prod.id,
+          regionCode,
+          ok: false,
+          error: 'Product localization not found',
+        });
+        continue;
+      }
+
+      const prevQty = loc.stock_qty;
+      const newQty = mode === 'delta' ? Math.max(0, prevQty + rawQty) : Math.max(0, rawQty);
+      const deltaQty = newQty - prevQty;
+      updateLoc.run(newQty, prod.id, regionCode);
+      insertMv.run(
+        prod.id,
+        prod.sku,
+        regionCode,
+        deltaQty,
+        prevQty,
+        newQty,
+        reason,
+        user.email,
+        warehouseId,
+        supplierId
+      );
+      results.push({
+        sku: prod.sku,
+        productId: prod.id,
+        regionCode,
+        ok: true,
+        previous_qty: prevQty,
+        new_qty: newQty,
+      });
+    }
+  });
+
+  tx();
+  const okCount = results.filter((r) => r.ok).length;
+  logAudit(user, 'STOCK_BULK_ADJUSTED', `${okCount}/${results.length} rows`, 'Bulk inventory adjustment');
+  res.json({ ok: true, results, adjusted: okCount, total: results.length });
+});
+
+app.get(
+  '/api/admin/tailoring-specs',
+  requireAnyPermission('manage_products', 'manage_settings'),
+  (_req, res) => {
   const specs = db
     .prepare('SELECT * FROM tailoring_size_specs ORDER BY fit ASC, size_label ASC')
     .all();
@@ -6240,7 +6748,10 @@ app.post('/api/admin/tailoring-specs/bulk', requireStaffOrOwner, (req: AuthedReq
 });
 
 // Backend-Editable Collar & Cuff Studio Routes
-app.get('/api/admin/tailoring-options', requireStaffOrOwner, (_req, res) => {
+app.get(
+  '/api/admin/tailoring-options',
+  requireAnyPermission('manage_products', 'manage_settings'),
+  (_req, res) => {
   res.json({ options: getTailoringOptions(true) });
 });
 
@@ -6494,7 +7005,10 @@ app.delete('/api/admin/tailoring-options/:id', requireStaffOrOwner, (req: Authed
   res.json({ ok: true, options: getTailoringOptions(true) });
 });
 
-app.get('/api/admin/reports', requireStaffOrOwner, (_req, res) => {
+app.get(
+  '/api/admin/reports',
+  requireAnyPermission('manage_orders', 'manage_pricing', 'manage_inventory'),
+  (_req, res) => {
   const orderRows = db.prepare('SELECT * FROM orders').all() as Array<Record<string, unknown>>;
   const byRegionMap = new Map<string, { region_code: RegionCode; currency_code: string; orders: number; paid_revenue: number; total_revenue: number; items_sold: number }>();
 
@@ -7667,6 +8181,8 @@ const INSPECTABLE_TABLES = [
   'media',
   'tailoring_size_specs',
   'stock_movements',
+  'warehouses',
+  'suppliers',
   'visitor_sessions',
   'email_logs',
   'users',
