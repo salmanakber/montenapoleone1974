@@ -620,23 +620,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               }}
             >
               {gallery[mobileSlide] ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!gallery[mobileSlide]) return;
-                    setLightboxIndex(mobileSlide);
-                    setLightboxZoomed(false);
-                  }}
-                  className="absolute inset-0 block cursor-zoom-in"
-                  aria-label={`${product.title} slide ${mobileSlide + 1}`}
-                >
+                <div className="absolute inset-0">
+                  {/* Keep <video> outside <button> — nested video breaks mobile autoplay */}
                   <ProductGalleryMedia
                     src={gallery[mobileSlide]}
                     alt={`${product.title} slide ${mobileSlide + 1}`}
-                    className="w-full h-full"
+                    className="w-full h-full pointer-events-none"
                     fitClassName="object-cover"
                   />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!gallery[mobileSlide]) return;
+                      setLightboxIndex(mobileSlide);
+                      setLightboxZoomed(false);
+                    }}
+                    className="absolute inset-0 z-[1] cursor-zoom-in bg-transparent"
+                    aria-label={`Open ${product.title} slide ${mobileSlide + 1}`}
+                  />
+                </div>
               ) : (
                 <div
                   className="absolute inset-0 bg-[#E8E8E8] flex flex-col items-center justify-center gap-1 text-neutral-400"
@@ -733,32 +735,28 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 .map((imgUrl, idx) => ({ imgUrl, idx }))
                 .filter((_, pos) => pos % 2 === 0)
                 .map(({ imgUrl, idx }) => (
-                  <button
+                  <div
                     key={`gallery-slot-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      if (!imgUrl) return;
-                      setLightboxIndex(idx);
-                      setLightboxZoomed(false);
-                    }}
-                    aria-label={
-                      imgUrl
-                        ? `Open gallery media ${idx + 1} of ${gallery.length} for ${product.title}`
-                        : `${gallerySlotMeta[idx]?.label || `Slot ${idx + 1}`} unavailable`
-                    }
-                    className={`group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden text-left block w-full ${
-                      imgUrl ? 'cursor-zoom-in' : 'cursor-default'
-                    }`}
+                    className="group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden w-full"
                   >
                     {imgUrl ? (
                       <>
                         <ProductGalleryMedia
                           src={imgUrl}
                           alt={`${product.title} view ${idx + 1}`}
-                          className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
+                          className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02] pointer-events-none"
                           fitClassName="object-cover object-center"
                         />
-                        <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLightboxIndex(idx);
+                            setLightboxZoomed(false);
+                          }}
+                          aria-label={`Open gallery media ${idx + 1} of ${gallery.length} for ${product.title}`}
+                          className="absolute inset-0 z-[1] cursor-zoom-in bg-transparent"
+                        />
+                        <span className="absolute bottom-2.5 right-2.5 z-[2] w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
                           <ZoomIn className="w-3.5 h-3.5" />
                         </span>
                       </>
@@ -769,7 +767,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         </span>
                       </span>
                     )}
-                  </button>
+                  </div>
                 ))}
             </div>
 
@@ -778,32 +776,28 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 .map((imgUrl, idx) => ({ imgUrl, idx }))
                 .filter((_, pos) => pos % 2 === 1)
                 .map(({ imgUrl, idx }) => (
-                  <button
+                  <div
                     key={`gallery-slot-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      if (!imgUrl) return;
-                      setLightboxIndex(idx);
-                      setLightboxZoomed(false);
-                    }}
-                    aria-label={
-                      imgUrl
-                        ? `Open gallery media ${idx + 1} of ${gallery.length} for ${product.title}`
-                        : `${gallerySlotMeta[idx]?.label || `Slot ${idx + 1}`} unavailable`
-                    }
-                    className={`group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden text-left block w-full ${
-                      imgUrl ? 'cursor-zoom-in' : 'cursor-default'
-                    }`}
+                    className="group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden w-full"
                   >
                     {imgUrl ? (
                       <>
                         <ProductGalleryMedia
                           src={imgUrl}
                           alt={`${product.title} view ${idx + 1}`}
-                          className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
+                          className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02] pointer-events-none"
                           fitClassName="object-cover object-center"
                         />
-                        <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLightboxIndex(idx);
+                            setLightboxZoomed(false);
+                          }}
+                          aria-label={`Open gallery media ${idx + 1} of ${gallery.length} for ${product.title}`}
+                          className="absolute inset-0 z-[1] cursor-zoom-in bg-transparent"
+                        />
+                        <span className="absolute bottom-2.5 right-2.5 z-[2] w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
                           <ZoomIn className="w-3.5 h-3.5" />
                         </span>
                       </>
@@ -814,7 +808,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         </span>
                       </span>
                     )}
-                  </button>
+                  </div>
                 ))}
             </div>
           </div>
