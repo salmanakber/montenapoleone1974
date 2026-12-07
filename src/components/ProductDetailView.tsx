@@ -709,9 +709,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     >
                       {thumb ? (
                         isProductVideoUrl(thumb) ? (
-                          <div className="w-full h-full bg-[#142B4E] text-white text-[8px] uppercase tracking-wider flex items-center justify-center">
-                            Video
-                          </div>
+                          <video
+                            src={thumb}
+                            muted
+                            autoPlay
+                            loop
+                            playsInline
+                            preload="metadata"
+                            controls={false}
+                            className="w-full h-full object-cover pointer-events-none"
+                            aria-label="Product video thumbnail"
+                          />
                         ) : (
                           <img src={thumb} alt="" className="w-full h-full object-cover" />
                         )
@@ -2038,9 +2046,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               >
                 {thumb ? (
                   isProductVideoUrl(thumb) ? (
-                    <div className="w-full h-full bg-[#142B4E] text-white text-[8px] uppercase tracking-wider flex items-center justify-center">
-                      Video
-                    </div>
+                    <video
+                      src={thumb}
+                      muted
+                      autoPlay
+                      loop
+                      playsInline
+                      preload="metadata"
+                      controls={false}
+                      className="w-full h-full object-cover pointer-events-none"
+                      aria-label="Product video thumbnail"
+                    />
                   ) : (
                     <img src={thumb} alt="" className="w-full h-full object-cover" />
                   )
