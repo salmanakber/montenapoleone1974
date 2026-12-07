@@ -451,9 +451,16 @@ export function initializeDatabase(): void {
   ensureColumn('product_localizations', 'seo_keywords', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('stock_movements', 'supplier_id', 'INTEGER');
   ensureColumn('stock_movements', 'warehouse_id', 'INTEGER');
-  db.exec(
-    "UPDATE products SET category_slugs_json = json_array(category_slug) WHERE category_slugs_json = '[]' OR category_slugs_json = ''"
-  );
+  try {
+    db.exec(
+      "UPDATE products SET category_slugs_json = json_array(category_slug) WHERE category_slugs_json = '[]' OR category_slugs_json = ''"
+    );
+  } catch (err) {
+    console.warn(
+      '[db] skipped category_slugs_json backfill:',
+      err instanceof Error ? err.message : err
+    );
+  }
 
   seedInitialData();
   syncTailoringSizeGuideSketches();
