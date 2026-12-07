@@ -623,13 +623,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isProductVideoUrl(gallery[mobileSlide] || '')) return;
+                    if (!gallery[mobileSlide]) return;
                     setLightboxIndex(mobileSlide);
                     setLightboxZoomed(false);
                   }}
-                  className={`absolute inset-0 block ${
-                    isProductVideoUrl(gallery[mobileSlide]) ? 'cursor-default' : 'cursor-zoom-in'
-                  }`}
+                  className="absolute inset-0 block cursor-zoom-in"
                   aria-label={`${product.title} slide ${mobileSlide + 1}`}
                 >
                   <ProductGalleryMedia
@@ -739,7 +737,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     key={`gallery-slot-${idx}`}
                     type="button"
                     onClick={() => {
-                      if (!imgUrl || isProductVideoUrl(imgUrl)) return;
+                      if (!imgUrl) return;
                       setLightboxIndex(idx);
                       setLightboxZoomed(false);
                     }}
@@ -749,7 +747,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         : `${gallerySlotMeta[idx]?.label || `Slot ${idx + 1}`} unavailable`
                     }
                     className={`group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden text-left block w-full ${
-                      imgUrl && !isProductVideoUrl(imgUrl) ? 'cursor-zoom-in' : 'cursor-default'
+                      imgUrl ? 'cursor-zoom-in' : 'cursor-default'
                     }`}
                   >
                     {imgUrl ? (
@@ -760,11 +758,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
                           fitClassName="object-cover object-center"
                         />
-                        {!isProductVideoUrl(imgUrl) && (
-                          <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
-                            <ZoomIn className="w-3.5 h-3.5" />
-                          </span>
-                        )}
+                        <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
                       </>
                     ) : (
                       <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-neutral-400 pointer-events-none">
@@ -786,7 +782,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     key={`gallery-slot-${idx}`}
                     type="button"
                     onClick={() => {
-                      if (!imgUrl || isProductVideoUrl(imgUrl)) return;
+                      if (!imgUrl) return;
                       setLightboxIndex(idx);
                       setLightboxZoomed(false);
                     }}
@@ -796,7 +792,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         : `${gallerySlotMeta[idx]?.label || `Slot ${idx + 1}`} unavailable`
                     }
                     className={`group relative aspect-[3/4] min-h-[280px] lg:min-h-[340px] bg-[#E8E8E8] overflow-hidden text-left block w-full ${
-                      imgUrl && !isProductVideoUrl(imgUrl) ? 'cursor-zoom-in' : 'cursor-default'
+                      imgUrl ? 'cursor-zoom-in' : 'cursor-default'
                     }`}
                   >
                     {imgUrl ? (
@@ -807,11 +803,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                           className="absolute inset-0 w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
                           fitClassName="object-cover object-center"
                         />
-                        {!isProductVideoUrl(imgUrl) && (
-                          <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
-                            <ZoomIn className="w-3.5 h-3.5" />
-                          </span>
-                        )}
+                        <span className="absolute bottom-2.5 right-2.5 w-7 h-7 bg-white/85 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[#1A1A1A] pointer-events-none">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
                       </>
                     ) : (
                       <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-neutral-400 pointer-events-none">
@@ -1948,22 +1942,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Product image lightbox ${lightboxIndex + 1} of ${gallery.length}`}
+          aria-label={`Product media lightbox ${lightboxIndex + 1} of ${gallery.length}`}
           className="fixed inset-0 z-[70] bg-[#EAEAEA]/95 backdrop-blur-sm flex flex-col justify-between"
         >
           <div className="px-6 py-4 flex items-center justify-between text-xs text-[#1A1A1A]">
             <span className="font-mono-tabular font-medium">
               {lightboxIndex + 1} / {gallery.length} · {product.title}
+              {isProductVideoUrl(gallery[lightboxIndex] || '') ? ' · Video' : ''}
             </span>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setLightboxZoomed((prev) => !prev)}
-                aria-label={lightboxZoomed ? 'Zoom out lightbox image' : 'Zoom in lightbox image'}
-                className="p-2 bg-white/80 hover:bg-white border border-black/10 text-[#1A1A1A] cursor-pointer"
-              >
-                {lightboxZoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
-              </button>
+              {!isProductVideoUrl(gallery[lightboxIndex] || '') && (
+                <button
+                  type="button"
+                  onClick={() => setLightboxZoomed((prev) => !prev)}
+                  aria-label={lightboxZoomed ? 'Zoom out lightbox image' : 'Zoom in lightbox image'}
+                  className="p-2 bg-white/80 hover:bg-white border border-black/10 text-[#1A1A1A] cursor-pointer"
+                >
+                  {lightboxZoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1987,13 +1984,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   prev === null ? 0 : prev === 0 ? gallery.length - 1 : prev - 1
                 );
               }}
-              aria-label="Previous lightbox photo"
+              aria-label="Previous lightbox media"
               className="absolute left-4 sm:left-8 w-10 h-10 bg-white/85 hover:bg-white border border-black/10 flex items-center justify-center text-[#1A1A1A] cursor-pointer z-10"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
 
-            <div className="max-h-[76vh] max-w-4xl overflow-auto flex items-center justify-center">
+            <div className="max-h-[76vh] max-w-5xl w-full overflow-auto flex items-center justify-center">
               {!gallery[lightboxIndex] ? (
                 <div className="w-[min(70vw,420px)] aspect-[3/4] bg-[#E8E8E8] flex items-center justify-center text-neutral-400 text-xs uppercase tracking-wider">
                   {gallerySlotMeta[lightboxIndex]?.shortLabel || `Slot ${lightboxIndex + 1}`}
@@ -2001,8 +1998,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               ) : isProductVideoUrl(gallery[lightboxIndex]) ? (
                 <ProductGalleryMedia
                   src={gallery[lightboxIndex]}
-                  alt={`${product.title} studio angle ${lightboxIndex + 1}`}
-                  className="max-h-[74vh] w-auto"
+                  alt={`${product.title} video ${lightboxIndex + 1}`}
+                  className="max-h-[74vh] max-w-full w-auto h-auto"
                   fitClassName="object-contain"
                 />
               ) : (

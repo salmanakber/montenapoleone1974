@@ -19,15 +19,18 @@ export const ProductGalleryMedia: React.FC<ProductGalleryMediaProps> = ({
   if (isProductVideoUrl(src)) {
     return (
       <video
+        key={src}
         src={src}
         className={`${fitClassName} ${className}`.trim()}
         autoPlay
         muted
         loop
         playsInline
-        preload="metadata"
+        preload="auto"
         controls={false}
+        controlsList="nodownload noplaybackrate noremoteplayback"
         disablePictureInPicture
+        disableRemotePlayback
         aria-label={alt}
       />
     );
