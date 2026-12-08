@@ -1661,11 +1661,16 @@ app.post('/api/checkout/orders', async (req, res) => {
         );
       }
 
+      const fit = String(item.tailoring?.fit || '').trim() || 'Regular Fit';
+      const size = String(item.tailoring?.size || '').trim() || '40 / M';
+      const collar = String(item.tailoring?.collar || '').trim() || 'Spread';
+      const cuff = String(item.tailoring?.cuff || '').trim() || 'Modern';
+
       const rawBase =
         item.tailoring?.baseMeasurements && typeof item.tailoring.baseMeasurements === 'object'
           ? (item.tailoring.baseMeasurements as Record<string, unknown>)
           : {};
-      const baseMeasurements: BespokeTailoring['baseMeasurements'] = {
+      let baseMeasurements: BespokeTailoring['baseMeasurements'] = {
         shirt_length: Number(rawBase.shirt_length || 0) || undefined,
         sleeve_length: Number(rawBase.sleeve_length || 0) || undefined,
         waist: Number(rawBase.waist || 0) || undefined,
@@ -1673,12 +1678,41 @@ app.post('/api/checkout/orders', async (req, res) => {
         bottom_hem: Number(rawBase.bottom_hem || 0) || undefined,
         shoulder: Number(rawBase.shoulder || 0) || undefined,
       };
+      const hasBase = Object.values(baseMeasurements || {}).some((v) => Number(v || 0) > 0);
+      if (!hasBase) {
+        // Customer left tailoring at defaults — snapshot size-chart cm so admin/atelier always see values.
+        const spec =
+          (db
+            .prepare(
+              `SELECT * FROM tailoring_size_specs
+               WHERE lower(fit) = lower(?) AND lower(size_label) = lower(?)
+               LIMIT 1`
+            )
+            .get(fit, size) as Record<string, unknown> | undefined) ||
+          (db
+            .prepare(
+              `SELECT * FROM tailoring_size_specs
+               WHERE lower(fit) = lower(?) AND lower(size_label) LIKE lower(?)
+               LIMIT 1`
+            )
+            .get(fit, `${String(size).split('/')[0].trim()}%`) as Record<string, unknown> | undefined);
+        if (spec) {
+          baseMeasurements = {
+            shirt_length: Number(spec.shirt_length_cm) || undefined,
+            sleeve_length: Number(spec.sleeve_length_cm) || undefined,
+            waist: Number(spec.waist_cm) || undefined,
+            chest: Number(spec.chest_cm) || undefined,
+            bottom_hem: Number(spec.bottom_hem_cm) || undefined,
+            shoulder: Number(spec.shoulder_cm) || undefined,
+          };
+        }
+      }
 
       const tailoring: BespokeTailoring = {
-        fit: item.tailoring?.fit || 'Slim Fit',
-        size: String(item.tailoring?.size || '40 / M'),
-        collar: String(item.tailoring?.collar || 'Spread'),
-        cuff: String(item.tailoring?.cuff || 'Modern'),
+        fit,
+        size,
+        collar,
+        cuff,
         sleeveAdjustmentCm: Number(item.tailoring?.sleeveAdjustmentCm || 0),
         lengthAdjustmentCm: Number(item.tailoring?.lengthAdjustmentCm || 0),
         waistAdjustmentCm: Number(item.tailoring?.waistAdjustmentCm || 0),

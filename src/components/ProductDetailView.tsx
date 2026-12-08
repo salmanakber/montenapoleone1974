@@ -532,25 +532,27 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const handleAdd = () => {
     if (!canPurchase) return;
+    const defaults = computeDefaultSizeMeasurements(fit, size);
     onAddToBag(product, {
-      fit,
-      size,
-      collar,
-      cuff,
-      sleeveAdjustmentCm,
-      lengthAdjustmentCm,
-      waistAdjustmentCm,
-      chestAdjustmentCm,
-      bottomHemAdjustmentCm,
-      shoulderAdjustmentCm,
+      fit: fit || 'Regular Fit',
+      size: size || '40 / M',
+      collar: collar || 'Spread',
+      cuff: cuff || 'Modern',
+      sleeveAdjustmentCm: Number(sleeveAdjustmentCm) || 0,
+      lengthAdjustmentCm: Number(lengthAdjustmentCm) || 0,
+      waistAdjustmentCm: Number(waistAdjustmentCm) || 0,
+      chestAdjustmentCm: Number(chestAdjustmentCm) || 0,
+      bottomHemAdjustmentCm: Number(bottomHemAdjustmentCm) || 0,
+      shoulderAdjustmentCm: Number(shoulderAdjustmentCm) || 0,
       tailoringSurcharge,
+      // Always snapshot default size-chart cm even when the shopper leaves adjustments at 0.
       baseMeasurements: {
-        shirt_length: activeSpec.shirt_length_cm,
-        sleeve_length: activeSpec.sleeve_length_cm,
-        waist: activeSpec.waist_cm,
-        chest: activeSpec.chest_cm,
-        bottom_hem: activeSpec.bottom_hem_cm,
-        shoulder: activeSpec.shoulder_cm,
+        shirt_length: Number(activeSpec.shirt_length_cm) || defaults.shirt_length_cm,
+        sleeve_length: Number(activeSpec.sleeve_length_cm) || defaults.sleeve_length_cm,
+        waist: Number(activeSpec.waist_cm) || defaults.waist_cm,
+        chest: Number(activeSpec.chest_cm) || defaults.chest_cm,
+        bottom_hem: Number(activeSpec.bottom_hem_cm) || defaults.bottom_hem_cm,
+        shoulder: Number(activeSpec.shoulder_cm) || defaults.shoulder_cm,
       },
       monogram: monogram.trim() || undefined,
     });

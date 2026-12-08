@@ -3840,6 +3840,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <OrderDetailModal
                     order={inspectingOrder}
                     authToken={authToken}
+                    tailoringSpecs={tailoringSpecs}
                     onClose={() => setInspectingOrder(null)}
                     onUpdated={() => {
                       loadAdminData();

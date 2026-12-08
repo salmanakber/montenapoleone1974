@@ -61,17 +61,21 @@ function finalCm(base: number | undefined, adj: number | undefined): string {
   return `${(b + a).toFixed(1)} cm`;
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function openPrintWindow(title: string, bodyHtml: string, pageCss: string) {
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1100');
-  if (!win) {
-    window.alert('Please allow pop-ups to print labels and order sheets.');
-    return;
-  }
-  win.document.write(`<!doctype html>
+  const html = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Figtree:ital,wght@0,300..900;1,300..900&family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet" />
@@ -89,23 +93,65 @@ function openPrintWindow(title: string, bodyHtml: string, pageCss: string) {
 </head>
 <body>
   ${bodyHtml}
-  <script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };</script>
+  <script>
+    window.addEventListener('load', function () {
+      setTimeout(function () { window.focus(); window.print(); }, 250);
+    });
+  </script>
 </body>
-</html>`);
-  win.document.close();
+</html>`;
+
+  // Blob URL avoids blank tabs from window.open(..., 'noopener') + document.write.
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const win = window.open(url, '_blank');
+  if (!win) {
+    URL.revokeObjectURL(url);
+    window.alert('Please allow pop-ups to print labels and order sheets.');
+    return;
+  }
+  win.focus();
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
 
-function buildTailoringTableHtml(item: OrderItemSnapshot): string {
+function resolveDisplayBase(
+  t: BespokeTailoring,
+  specs?: TailoringSizeSpec[]
+): Partial<Record<TailoringZoneKey, number>> {
+  const base = { ...(t.baseMeasurements || {}) };
+  const hasAny = TAILOR_ZONE_ROWS.some((z) => Number(base[z.key] || 0) > 0);
+  if (hasAny || !specs?.length) return base;
+  const fit = String(t.fit || '').toLowerCase();
+  const size = String(t.size || '').toLowerCase();
+  const spec =
+    specs.find((s) => s.fit.toLowerCase() === fit && s.size_label.toLowerCase() === size) ||
+    specs.find(
+      (s) =>
+        s.fit.toLowerCase() === fit &&
+        s.size_label.toLowerCase().startsWith(size.split('/')[0]?.trim() || '___')
+    );
+  if (!spec) return base;
+  return {
+    shirt_length: Number(spec.shirt_length_cm) || undefined,
+    sleeve_length: Number(spec.sleeve_length_cm) || undefined,
+    waist: Number(spec.waist_cm) || undefined,
+    chest: Number(spec.chest_cm) || undefined,
+    bottom_hem: Number(spec.bottom_hem_cm) || undefined,
+    shoulder: Number(spec.shoulder_cm) || undefined,
+  };
+}
+
+function buildTailoringTableHtml(item: OrderItemSnapshot, specs?: TailoringSizeSpec[]): string {
   const t = item.tailoring || ({} as BespokeTailoring);
-  const base = t.baseMeasurements || {};
+  const base = resolveDisplayBase(t, specs);
   const rows = TAILOR_ZONE_ROWS.map((z) => {
     const adj = Number(t[z.adjKey] as number | undefined) || 0;
     const baseVal = Number(base[z.key] || 0) || undefined;
     return `<tr>
-      <td>${z.label}</td>
+      <td>${escapeHtml(z.label)}</td>
       <td>${baseVal ? `${baseVal} cm` : '—'}</td>
-      <td>${fmtAdj(adj)}</td>
-      <td><strong>${finalCm(baseVal, adj)}</strong></td>
+      <td>${escapeHtml(fmtAdj(adj))}</td>
+      <td><strong>${escapeHtml(finalCm(baseVal, adj))}</strong></td>
     </tr>`;
   }).join('');
   return `
@@ -113,9 +159,9 @@ function buildTailoringTableHtml(item: OrderItemSnapshot): string {
       <thead><tr><th>Measurement</th><th>Base</th><th>Adjustment</th><th>Final</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="tailor-meta">Fit: <strong>${t.fit || '—'}</strong> · Size: <strong>${t.size || '—'}</strong> · Collar: <strong>${t.collar || '—'}</strong> · Cuff: <strong>${t.cuff || '—'}</strong>${
-      t.monogram ? ` · Monogram: <strong>${t.monogram}</strong>` : ''
-    }${t.tailoringSurcharge ? ` · Tailoring fee: ${t.tailoringSurcharge}` : ''}</div>
+    <div class="tailor-meta">Fit: <strong>${escapeHtml(t.fit || '—')}</strong> · Size: <strong>${escapeHtml(t.size || '—')}</strong> · Collar: <strong>${escapeHtml(t.collar || '—')}</strong> · Cuff: <strong>${escapeHtml(t.cuff || '—')}</strong>${
+      t.monogram ? ` · Monogram: <strong>${escapeHtml(t.monogram)}</strong>` : ''
+    }${t.tailoringSurcharge ? ` · Tailoring fee: ${escapeHtml(t.tailoringSurcharge)}` : ''}</div>
   `;
 }
 
@@ -515,7 +561,8 @@ export const OrderDetailModal: React.FC<{
   authToken: string;
   onClose: () => void;
   onUpdated: () => void;
-}> = ({ order, authToken, onClose, onUpdated }) => {
+  tailoringSpecs?: TailoringSizeSpec[];
+}> = ({ order, authToken, onClose, onUpdated, tailoringSpecs = [] }) => {
   const [orderStatus, setOrderStatus] = useState(order.order_status);
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status);
   const [notes, setNotes] = useState(order.notes || '');
@@ -594,27 +641,27 @@ export const OrderDetailModal: React.FC<{
   const printShippingLabel = () => {
     const barcode = code128Svg(order.order_number, { height: 56, moduleWidth: 1.5 });
     const itemsSummary = order.items
-      .map(
-        (it) =>
-          `<div class="line"><strong>${it.quantity}×</strong> ${it.title} · ${it.tailoring.fit} / ${it.tailoring.size} · ${it.tailoring.collar} / ${it.tailoring.cuff}</div>`
-      )
+      .map((it) => {
+        const t = it.tailoring || ({} as BespokeTailoring);
+        return `<div class="line"><strong>${escapeHtml(it.quantity)}×</strong> ${escapeHtml(it.title)} · ${escapeHtml(t.fit || 'Regular Fit')} / ${escapeHtml(t.size || '40 / M')} · ${escapeHtml(t.collar || 'Spread')} / ${escapeHtml(t.cuff || 'Modern')}</div>`;
+      })
       .join('');
     openPrintWindow(
       `Label ${order.order_number}`,
       `<div class="label">
         <div class="brand">Monte Napoleone 1974</div>
-        <div class="order">${order.order_number}${order.is_b2b ? ' · B2B' : ' · B2C'}</div>
+        <div class="order">${escapeHtml(order.order_number)}${order.is_b2b ? ' · B2B' : ' · B2C'}</div>
         <div class="barcode">${barcode}</div>
-        <div class="human">${order.order_number}</div>
+        <div class="human">${escapeHtml(order.order_number)}</div>
         <div class="ship">
-          <div><strong>${order.customer_name}</strong></div>
-          <div>${order.shipping_address}</div>
-          <div>${order.shipping_postal_code} ${order.shipping_city}</div>
-          <div>${order.shipping_country}</div>
-          ${order.company_name ? `<div class="co">${order.company_name}</div>` : ''}
+          <div><strong>${escapeHtml(order.customer_name)}</strong></div>
+          <div>${escapeHtml(order.shipping_address)}</div>
+          <div>${escapeHtml(order.shipping_postal_code)} ${escapeHtml(order.shipping_city)}</div>
+          <div>${escapeHtml(order.shipping_country)}</div>
+          ${order.company_name ? `<div class="co">${escapeHtml(order.company_name)}</div>` : ''}
         </div>
         <div class="items">${itemsSummary}</div>
-        ${order.dhl_tracking_number ? `<div class="dhl">DHL: ${order.dhl_tracking_number}</div>` : ''}
+        ${order.dhl_tracking_number ? `<div class="dhl">DHL: ${escapeHtml(order.dhl_tracking_number)}</div>` : ''}
       </div>`,
       `
       .label { width: 100mm; min-height: 150mm; padding: 8mm; box-sizing: border-box; border: 1px solid #ccc; }
@@ -644,12 +691,12 @@ export const OrderDetailModal: React.FC<{
       <section class="item">
         <div class="item-head">
           <div>
-            <div class="item-title">${idx + 1}. ${it.title}</div>
-            <div class="sku">SKU ${it.sku} · Qty ${it.quantity} · ${formatRegionalPrice(it.unitPrice, order.region_code)} each</div>
+            <div class="item-title">${idx + 1}. ${escapeHtml(it.title)}</div>
+            <div class="sku">SKU ${escapeHtml(it.sku)} · Qty ${escapeHtml(it.quantity)} · ${escapeHtml(formatRegionalPrice(it.unitPrice, order.region_code))} each</div>
           </div>
-          <img src="${abs(it.image)}" alt="" class="thumb" />
+          <img src="${escapeHtml(abs(it.image))}" alt="" class="thumb" />
         </div>
-        ${buildTailoringTableHtml(it)}
+        ${buildTailoringTableHtml(it, tailoringSpecs)}
       </section>`
       )
       .join('');
@@ -661,38 +708,38 @@ export const OrderDetailModal: React.FC<{
           <div>
             <div class="brand">Monte Napoleone 1974</div>
             <h1>Order work sheet</h1>
-            <div class="meta">${order.is_b2b ? 'B2B' : 'B2C'} · ${order.region_code.toUpperCase()} · ${order.created_at}</div>
+            <div class="meta">${order.is_b2b ? 'B2B' : 'B2C'} · ${escapeHtml(order.region_code.toUpperCase())} · ${escapeHtml(order.created_at)}</div>
           </div>
           <div class="right">
-            <div class="onum">${order.order_number}</div>
+            <div class="onum">${escapeHtml(order.order_number)}</div>
             <div class="barcode">${barcode}</div>
           </div>
         </header>
         <div class="grid">
           <div>
             <h2>Ship to</h2>
-            <div><strong>${order.customer_name}</strong></div>
-            <div>${order.customer_email} · ${order.customer_phone}</div>
-            <div>${order.shipping_address}</div>
-            <div>${order.shipping_postal_code} ${order.shipping_city}, ${order.shipping_country}</div>
+            <div><strong>${escapeHtml(order.customer_name)}</strong></div>
+            <div>${escapeHtml(order.customer_email)} · ${escapeHtml(order.customer_phone)}</div>
+            <div>${escapeHtml(order.shipping_address)}</div>
+            <div>${escapeHtml(order.shipping_postal_code)} ${escapeHtml(order.shipping_city)}, ${escapeHtml(order.shipping_country)}</div>
             ${
               order.is_b2b
-                ? `<div class="b2b">Company: ${order.company_name || '—'} · Org ${order.org_number || '—'}</div>`
+                ? `<div class="b2b">Company: ${escapeHtml(order.company_name || '—')} · Org ${escapeHtml(order.org_number || '—')}</div>`
                 : ''
             }
           </div>
           <div>
             <h2>Payment & shipping</h2>
-            <div>Payment: ${order.payment_method.replace('_', ' ')} · ${order.payment_status}</div>
-            <div>Reference: ${order.payment_reference}</div>
-            <div>Total: <strong>${formatRegionalPrice(order.total, order.region_code)}</strong></div>
-            <div>DHL: ${order.dhl_tracking_number || 'Label pending'} · ${order.dhl_status}</div>
-            <div>Fulfillment: ${order.order_status}</div>
+            <div>Payment: ${escapeHtml(order.payment_method.replace('_', ' '))} · ${escapeHtml(order.payment_status)}</div>
+            <div>Reference: ${escapeHtml(order.payment_reference)}</div>
+            <div>Total: <strong>${escapeHtml(formatRegionalPrice(order.total, order.region_code))}</strong></div>
+            <div>DHL: ${escapeHtml(order.dhl_tracking_number || 'Label pending')} · ${escapeHtml(order.dhl_status)}</div>
+            <div>Fulfillment: ${escapeHtml(order.order_status)}</div>
           </div>
         </div>
         <h2>Atelier / custom tailoring</h2>
         ${itemBlocks}
-        ${order.notes ? `<div class="notes"><h2>Internal notes</h2><p>${order.notes}</p></div>` : ''}
+        ${order.notes ? `<div class="notes"><h2>Internal notes</h2><p>${escapeHtml(order.notes)}</p></div>` : ''}
       </div>`,
       `
       .sheet { padding: 16mm; max-width: 210mm; margin: 0 auto; }
@@ -817,7 +864,11 @@ export const OrderDetailModal: React.FC<{
           <div className="space-y-3">
             {order.items.map((item, idx) => {
               const t = item.tailoring || ({} as BespokeTailoring);
-              const base = t.baseMeasurements || {};
+              const base = resolveDisplayBase(t, tailoringSpecs);
+              const fitLabel = t.fit || 'Regular Fit';
+              const sizeLabel = t.size || '40 / M';
+              const collarLabel = t.collar || 'Spread';
+              const cuffLabel = t.cuff || 'Modern';
               return (
                 <div key={idx} className="border border-neutral-200 bg-white p-3 space-y-3">
                   <div className="flex gap-3 items-start">
@@ -838,16 +889,16 @@ export const OrderDetailModal: React.FC<{
                       </div>
                       <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
                         <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
-                          Fit: <strong>{t.fit || '—'}</strong>
+                          Fit: <strong>{fitLabel}</strong>
                         </div>
                         <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
-                          Size: <strong>{t.size || '—'}</strong>
+                          Size: <strong>{sizeLabel}</strong>
                         </div>
                         <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
-                          Collar: <strong>{t.collar || '—'}</strong>
+                          Collar: <strong>{collarLabel}</strong>
                         </div>
                         <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
-                          Cuff: <strong>{t.cuff || '—'}</strong>
+                          Cuff: <strong>{cuffLabel}</strong>
                         </div>
                       </div>
                       {t.monogram && (

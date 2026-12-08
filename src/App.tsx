@@ -741,32 +741,42 @@ export default function App() {
   };
 
   const handleAddToBag = (product: Product, tailoring: BespokeTailoring) => {
-    const variantResolved = resolveVariantPriceAndStock(
-      product,
-      regionCode,
-      tailoring.fit,
-      tailoring.size
-    );
+    const fit = String(tailoring.fit || '').trim() || 'Regular Fit';
+    const size = String(tailoring.size || '').trim() || '40 / M';
+    const collar = String(tailoring.collar || '').trim() || 'Spread';
+    const cuff = String(tailoring.cuff || '').trim() || 'Modern';
+    const variantResolved = resolveVariantPriceAndStock(product, regionCode, fit, size);
     const surcharge = calculateTailoringSurcharge(tailoring, regionCode, tailoringSurcharges);
     const finalUnitPrice = variantResolved.price + surcharge;
     const enrichedTailoring: BespokeTailoring = {
       ...tailoring,
+      fit,
+      size,
+      collar,
+      cuff,
+      sleeveAdjustmentCm: Number(tailoring.sleeveAdjustmentCm) || 0,
+      lengthAdjustmentCm: Number(tailoring.lengthAdjustmentCm) || 0,
+      waistAdjustmentCm: Number(tailoring.waistAdjustmentCm) || 0,
+      chestAdjustmentCm: Number(tailoring.chestAdjustmentCm) || 0,
+      bottomHemAdjustmentCm: Number(tailoring.bottomHemAdjustmentCm) || 0,
+      shoulderAdjustmentCm: Number(tailoring.shoulderAdjustmentCm) || 0,
+      baseMeasurements: tailoring.baseMeasurements || undefined,
       tailoringSurcharge: surcharge,
     };
 
     const cartKey = [
       product.id,
-      tailoring.fit,
-      tailoring.size,
-      tailoring.collar,
-      tailoring.cuff,
-      tailoring.lengthAdjustmentCm,
-      tailoring.sleeveAdjustmentCm,
-      tailoring.waistAdjustmentCm || 0,
-      tailoring.chestAdjustmentCm || 0,
-      tailoring.bottomHemAdjustmentCm || 0,
-      tailoring.shoulderAdjustmentCm || 0,
-      tailoring.monogram || '',
+      fit,
+      size,
+      collar,
+      cuff,
+      enrichedTailoring.lengthAdjustmentCm,
+      enrichedTailoring.sleeveAdjustmentCm,
+      enrichedTailoring.waistAdjustmentCm || 0,
+      enrichedTailoring.chestAdjustmentCm || 0,
+      enrichedTailoring.bottomHemAdjustmentCm || 0,
+      enrichedTailoring.shoulderAdjustmentCm || 0,
+      enrichedTailoring.monogram || '',
     ].join('-');
 
     setCart((prev) => {
