@@ -133,3 +133,36 @@
   font-weight: 400;
   color: var(--mn-link);
 }
+
+/* Admin / backend — same type stack as storefront (Figtree body, Rubik UI, Cinzel brand) */
+.admin-app {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-app,
+.admin-app button,
+.admin-app input,
+.admin-app select,
+.admin-app textarea {
+  font-family: inherit;
+}
+
+.admin-app h1,
+.admin-app h2,
+.admin-app h3,
+.admin-app nav,
+.admin-app .font-ui {
+  font-family: var(--font-ui);
+}
+
+.admin-app .font-serif-brand {
+  font-family: var(--font-serif);
+}
+
+.admin-app .font-mono-tabular {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}

@@ -1698,7 +1698,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#F5F7FA]">
+      <div className="min-h-screen bg-[#F5F7FA] admin-app">
         {renderAdminTopBar(null)}
         <main className="py-20 max-w-md mx-auto px-4 text-center text-xs text-neutral-500">
           Verifying access...
@@ -1710,7 +1710,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // First-Run Owner Setup or Sign-In Screen
   if (!authToken || !authUser) {
     return (
-      <div className="min-h-screen bg-[#F5F7FA]">
+      <div className="min-h-screen bg-[#F5F7FA] admin-app">
         {renderAdminTopBar(null)}
         <main className="py-16 max-w-md mx-auto px-4">
           <div className="border border-black/15 bg-white p-8 space-y-6 shadow-sm">
@@ -1988,7 +1988,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
     {
       id: 'promotions',
-      label: 'Promotions & Bulk',
+      label: 'Coupons & Promotions',
       icon: <Gift className="w-4 h-4" />,
       visible: hasPermission(authUser, 'manage_settings'),
     },
@@ -2148,7 +2148,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
+    <div className="min-h-screen bg-[#F5F7FA] admin-app">
       {renderAdminTopBar(authUser)}
 
       {adminDataLoading && (
@@ -3986,8 +3986,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     {item.totalPieces} pcs
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-neutral-600">
-                                  {item.fit} · Collar: {item.collar} · Cuff: {item.cuff}
+                                <div className="text-[11px] text-neutral-600 space-y-0.5">
+                                  <div>
+                                    {item.fit} · Collar: {item.collar} · Cuff: {item.cuff}
+                                  </div>
+                                  {(item as { monogram?: string }).monogram && (
+                                    <div className="text-amber-800">
+                                      Embroidery: {(item as { monogram?: string }).monogram}
+                                    </div>
+                                  )}
                                 </div>
                                 {breakdown.length > 0 && (
                                   <div className="flex flex-wrap gap-1 pt-1">

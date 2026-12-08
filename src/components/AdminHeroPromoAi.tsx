@@ -1035,10 +1035,10 @@ export const PromotionsAndBulkAdminPanel: React.FC<PromotionsAndBulkAdminPanelPr
       <div className="border-b border-neutral-200 pb-3">
         <h1 className="text-base font-semibold uppercase tracking-wide flex items-center gap-2">
           <Gift className="w-4 h-4 text-[#142B4E]" />
-          <span>Top Announcement Banner, First-Order Popup & Bulk Discount Rules</span>
+          <span>Coupons, Promotions & Bulk Discounts</span>
         </h1>
         <p className="text-xs text-neutral-500 mt-0.5">
-          Configure the announcement banner above the navbar (with desktop/mobile visibility rules), the 10% First-Order Mailchimp popup, and multi-shirt bulk quantity tiers.
+          Create your storefront promo coupon code, first-order popup, top announcement banner, and multi-shirt bulk discount tiers.
         </p>
       </div>
 
@@ -1048,12 +1048,138 @@ export const PromotionsAndBulkAdminPanel: React.FC<PromotionsAndBulkAdminPanelPr
         </div>
       )}
 
-      {/* Section 0: Top Promotional Announcement Banner */}
+      {/* Section A: Coupon / First-Order Popup — placed first for discoverability */}
+      <form onSubmit={savePromo} className="border border-[#142B4E]/25 bg-white p-5 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
+          <div className="font-semibold text-sm uppercase tracking-wider text-[#142B4E]">
+            1. Create / Edit Promo Coupon Code
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+              <input
+                type="checkbox"
+                checked={promoDraft.popupEnabled}
+                onChange={(e) => setPromoDraft((p) => ({ ...p, popupEnabled: e.target.checked }))}
+                className="accent-[#142B4E]"
+              />
+              <span>Enable Coupon & Popup</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+              <input
+                type="checkbox"
+                checked={promoDraft.showFloatingButton}
+                onChange={(e) =>
+                  setPromoDraft((p) => ({ ...p, showFloatingButton: e.target.checked }))
+                }
+                className="accent-[#142B4E]"
+              />
+              <span>Show Floating Button</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+              <input
+                type="checkbox"
+                checked={promoDraft.firstOrderOnly}
+                onChange={(e) => setPromoDraft((p) => ({ ...p, firstOrderOnly: e.target.checked }))}
+                className="accent-[#142B4E]"
+              />
+              <span>First Order Only</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-[11px] text-neutral-500 mb-1">Coupon Code</label>
+            <input
+              value={promoDraft.discountCode}
+              onChange={(e) =>
+                setPromoDraft((p) => ({ ...p, discountCode: e.target.value.toUpperCase() }))
+              }
+              placeholder="e.g. MONTE10"
+              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular uppercase"
+            />
+            <p className="text-[10px] text-neutral-500 mt-1">
+              Customers enter this code at checkout. Newsletter signup unlocks the same code.
+            </p>
+          </div>
+          <div>
+            <label className="block text-[11px] text-neutral-500 mb-1">Discount Percentage (%)</label>
+            <input
+              type="number"
+              min={0}
+              max={90}
+              value={promoDraft.discountPct}
+              onChange={(e) =>
+                setPromoDraft((p) => ({ ...p, discountPct: Number(e.target.value) }))
+              }
+              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-neutral-500 mb-1">
+              Auto-Open Delay (seconds, 0 = manual)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              value={promoDraft.delaySeconds}
+              onChange={(e) =>
+                setPromoDraft((p) => ({ ...p, delaySeconds: Number(e.target.value) }))
+              }
+              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#FAFAFA] p-4 border border-neutral-200">
+          {(['en', 'no', 'it', 'vn'] as const).map((rc) => {
+            const tKey = `title_${rc}` as keyof PromotionPopupSettings;
+            const sKey = `subtitle_${rc}` as keyof PromotionPopupSettings;
+            const bKey = `button_${rc}` as keyof PromotionPopupSettings;
+            return (
+              <div key={rc} className="space-y-1.5">
+                <div className="font-semibold uppercase text-[#142B4E]">{rc.toUpperCase()} Popup Copy</div>
+                <input
+                  value={String(promoDraft[tKey] || '')}
+                  onChange={(e) => setPromoDraft((p) => ({ ...p, [tKey]: e.target.value }))}
+                  placeholder="Headline"
+                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
+                />
+                <input
+                  value={String(promoDraft[sKey] || '')}
+                  onChange={(e) => setPromoDraft((p) => ({ ...p, [sKey]: e.target.value }))}
+                  placeholder="Subtitle"
+                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
+                />
+                <input
+                  value={String(promoDraft[bKey] || '')}
+                  onChange={(e) => setPromoDraft((p) => ({ ...p, [bKey]: e.target.value }))}
+                  placeholder="Floating Button Label"
+                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={busy === 'promo'}
+            className="px-5 py-2 bg-[#142B4E] text-white uppercase tracking-wider font-medium cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+          >
+            {busy === 'promo' ? 'Saving...' : 'Save Coupon & Promo Rules'}
+          </button>
+        </div>
+      </form>
+
+      {/* Section B: Top Promotional Announcement Banner */}
       <form onSubmit={saveTopBanner} className="border border-neutral-200 bg-white p-5 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
           <div className="font-semibold text-sm uppercase tracking-wider flex items-center gap-2">
             <Megaphone className="w-4 h-4 text-[#142B4E]" />
-            <span>0. Top Promotional Announcement Banner (Above Navbar)</span>
+            <span>2. Top Promotional Announcement Banner (Above Navbar)</span>
           </div>
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#142B4E]">
             <input
@@ -1188,131 +1314,11 @@ export const PromotionsAndBulkAdminPanel: React.FC<PromotionsAndBulkAdminPanelPr
         </div>
       </form>
 
-      {/* Section A: First-Order Popup & Mailchimp */}
-      <form onSubmit={savePromo} className="border border-neutral-200 bg-white p-5 space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
-          <div className="font-semibold text-sm uppercase tracking-wider">
-            1. First-Order Mailchimp Popup & Coupon Engine
-          </div>
-          <div className="flex flex-wrap gap-4">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <input
-                type="checkbox"
-                checked={promoDraft.popupEnabled}
-                onChange={(e) => setPromoDraft((p) => ({ ...p, popupEnabled: e.target.checked }))}
-                className="accent-[#142B4E]"
-              />
-              <span>Enable Popup & Coupon</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <input
-                type="checkbox"
-                checked={promoDraft.showFloatingButton}
-                onChange={(e) =>
-                  setPromoDraft((p) => ({ ...p, showFloatingButton: e.target.checked }))
-                }
-                className="accent-[#142B4E]"
-              />
-              <span>Show Bottom-Left Floating Button</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <input
-                type="checkbox"
-                checked={promoDraft.firstOrderOnly}
-                onChange={(e) => setPromoDraft((p) => ({ ...p, firstOrderOnly: e.target.checked }))}
-                className="accent-[#142B4E]"
-              />
-              <span>First Order Only (Enforce per Email)</span>
-            </label>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Coupon Code</label>
-            <input
-              value={promoDraft.discountCode}
-              onChange={(e) =>
-                setPromoDraft((p) => ({ ...p, discountCode: e.target.value.toUpperCase() }))
-              }
-              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular uppercase"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Discount Percentage (%)</label>
-            <input
-              type="number"
-              min={0}
-              max={90}
-              value={promoDraft.discountPct}
-              onChange={(e) =>
-                setPromoDraft((p) => ({ ...p, discountPct: Number(e.target.value) }))
-              }
-              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-neutral-500 mb-1">Auto-Open Delay (seconds, 0 = manual)</label>
-            <input
-              type="number"
-              min={0}
-              max={60}
-              value={promoDraft.delaySeconds}
-              onChange={(e) =>
-                setPromoDraft((p) => ({ ...p, delaySeconds: Number(e.target.value) }))
-              }
-              className="w-full px-3 py-2 border border-neutral-300 font-mono-tabular"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#FAFAFA] p-4 border border-neutral-200">
-          {(['en', 'no', 'it', 'vn'] as const).map((rc) => {
-            const tKey = `title_${rc}` as keyof PromotionPopupSettings;
-            const sKey = `subtitle_${rc}` as keyof PromotionPopupSettings;
-            const bKey = `button_${rc}` as keyof PromotionPopupSettings;
-            return (
-              <div key={rc} className="space-y-1.5">
-                <div className="font-semibold uppercase text-[#142B4E]">{rc.toUpperCase()} Popup Copy</div>
-                <input
-                  value={String(promoDraft[tKey] || '')}
-                  onChange={(e) => setPromoDraft((p) => ({ ...p, [tKey]: e.target.value }))}
-                  placeholder="Headline"
-                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
-                />
-                <input
-                  value={String(promoDraft[sKey] || '')}
-                  onChange={(e) => setPromoDraft((p) => ({ ...p, [sKey]: e.target.value }))}
-                  placeholder="Subtitle"
-                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
-                />
-                <input
-                  value={String(promoDraft[bKey] || '')}
-                  onChange={(e) => setPromoDraft((p) => ({ ...p, [bKey]: e.target.value }))}
-                  placeholder="Floating Button Label"
-                  className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
-                />
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={busy === 'promo'}
-            className="px-5 py-2 bg-[#142B4E] text-white uppercase tracking-wider font-medium cursor-pointer"
-          >
-            {busy === 'promo' ? 'Saving...' : 'Save First-Order Promo Rules'}
-          </button>
-        </div>
-      </form>
-
-      {/* Section B: Bulk Purchase Discount Tiers */}
+      {/* Section C: Bulk Purchase Discount Tiers */}
       <form onSubmit={saveBulk} className="border border-neutral-200 bg-white p-5 space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
           <div className="font-semibold text-sm uppercase tracking-wider">
-            2. Tiered Bulk Purchase Discounts
+            3. Tiered Bulk Purchase Discounts
           </div>
           <div className="flex flex-wrap gap-4">
             <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">

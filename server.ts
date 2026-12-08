@@ -1661,6 +1661,19 @@ app.post('/api/checkout/orders', async (req, res) => {
         );
       }
 
+      const rawBase =
+        item.tailoring?.baseMeasurements && typeof item.tailoring.baseMeasurements === 'object'
+          ? (item.tailoring.baseMeasurements as Record<string, unknown>)
+          : {};
+      const baseMeasurements: BespokeTailoring['baseMeasurements'] = {
+        shirt_length: Number(rawBase.shirt_length || 0) || undefined,
+        sleeve_length: Number(rawBase.sleeve_length || 0) || undefined,
+        waist: Number(rawBase.waist || 0) || undefined,
+        chest: Number(rawBase.chest || 0) || undefined,
+        bottom_hem: Number(rawBase.bottom_hem || 0) || undefined,
+        shoulder: Number(rawBase.shoulder || 0) || undefined,
+      };
+
       const tailoring: BespokeTailoring = {
         fit: item.tailoring?.fit || 'Slim Fit',
         size: String(item.tailoring?.size || '40 / M'),
@@ -1672,6 +1685,7 @@ app.post('/api/checkout/orders', async (req, res) => {
         chestAdjustmentCm: Number(item.tailoring?.chestAdjustmentCm || 0),
         bottomHemAdjustmentCm: Number(item.tailoring?.bottomHemAdjustmentCm || 0),
         shoulderAdjustmentCm: Number(item.tailoring?.shoulderAdjustmentCm || 0),
+        baseMeasurements,
         monogram: item.tailoring?.monogram
           ? String(item.tailoring.monogram).slice(0, isB2B ? 40 : 6)
           : isB2B
@@ -4671,8 +4685,15 @@ app.post('/api/admin/b2b/:id/convert-order', requirePermission('manage_b2b'), (r
                 size: breakdownEntries ? 'B2B Matrix' : '40 / M',
                 collar: String(it.collar || 'Spread'),
                 cuff: String(it.cuff || 'Modern'),
-                sleeveAdjustmentCm: 0,
-                lengthAdjustmentCm: 0,
+                sleeveAdjustmentCm: Number(it.sleeveAdjustmentCm || 0),
+                lengthAdjustmentCm: Number(it.lengthAdjustmentCm || 0),
+                waistAdjustmentCm: Number(it.waistAdjustmentCm || 0),
+                chestAdjustmentCm: Number(it.chestAdjustmentCm || 0),
+                bottomHemAdjustmentCm: Number(it.bottomHemAdjustmentCm || 0),
+                shoulderAdjustmentCm: Number(it.shoulderAdjustmentCm || 0),
+                monogram: inq.embroidery_requested
+                  ? `LOGO · ${String(it.monogram || inq.company_name || 'B2B').slice(0, 32)}`
+                  : String(it.monogram || 'B2B MOQ').slice(0, 40),
               },
             };
           })
@@ -4691,6 +4712,13 @@ app.post('/api/admin/b2b/:id/convert-order', requirePermission('manage_b2b'), (r
                 cuff: 'Modern',
                 sleeveAdjustmentCm: 0,
                 lengthAdjustmentCm: 0,
+                waistAdjustmentCm: 0,
+                chestAdjustmentCm: 0,
+                bottomHemAdjustmentCm: 0,
+                shoulderAdjustmentCm: 0,
+                monogram: inq.embroidery_requested
+                  ? `LOGO · ${String(inq.company_name || 'B2B').slice(0, 32)}`
+                  : 'B2B MOQ',
               },
             },
           ];

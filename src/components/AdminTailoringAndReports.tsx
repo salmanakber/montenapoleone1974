@@ -9,17 +9,21 @@ import {
   Mail,
   Package,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Ruler,
   Scissors,
   Star,
+  Tag,
   Trash2,
   Truck,
   X,
 } from 'lucide-react';
 import type {
   AdminReportData,
+  BespokeTailoring,
+  OrderItemSnapshot,
   OrderRecord,
   RegionCode,
   TailoringOptionRecord,
@@ -27,8 +31,93 @@ import type {
   TailoringSizeSpec,
   TailoringZoneKey,
 } from '../types.ts';
+import { code128Svg } from '../utils/barcode.ts';
 import { formatRegionalPrice } from '../utils/commerce.ts';
 import { Globe3DMap } from './Globe3DMap.tsx';
+
+const TAILOR_ZONE_ROWS: Array<{
+  key: TailoringZoneKey;
+  label: string;
+  adjKey: keyof BespokeTailoring;
+}> = [
+  { key: 'shirt_length', label: 'Shirt length', adjKey: 'lengthAdjustmentCm' },
+  { key: 'sleeve_length', label: 'Sleeve length', adjKey: 'sleeveAdjustmentCm' },
+  { key: 'waist', label: 'Waist', adjKey: 'waistAdjustmentCm' },
+  { key: 'chest', label: 'Chest', adjKey: 'chestAdjustmentCm' },
+  { key: 'bottom_hem', label: 'Bottom hem', adjKey: 'bottomHemAdjustmentCm' },
+  { key: 'shoulder', label: 'Shoulder', adjKey: 'shoulderAdjustmentCm' },
+];
+
+function fmtAdj(cm: number | undefined | null): string {
+  const n = Number(cm || 0);
+  if (!Number.isFinite(n) || n === 0) return '0 cm (standard)';
+  return `${n > 0 ? '+' : ''}${n} cm`;
+}
+
+function finalCm(base: number | undefined, adj: number | undefined): string {
+  const b = Number(base || 0);
+  const a = Number(adj || 0);
+  if (!b) return a ? fmtAdj(a) : '—';
+  return `${(b + a).toFixed(1)} cm`;
+}
+
+function openPrintWindow(title: string, bodyHtml: string, pageCss: string) {
+  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1100');
+  if (!win) {
+    window.alert('Please allow pop-ups to print labels and order sheets.');
+    return;
+  }
+  win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${title}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Figtree:ital,wght@0,300..900;1,300..900&family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet" />
+  <style>
+    :root { --font-sans: 'Figtree', serif; --font-ui: 'Rubik', 'Figtree', sans-serif; --font-serif: 'Cinzel', Georgia, serif; }
+    body { margin: 0; font-family: var(--font-sans); color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1, h2, h3 { font-family: var(--font-ui); font-weight: 500; }
+    .brand { font-family: var(--font-serif); letter-spacing: 0.14em; text-transform: uppercase; }
+    ${pageCss}
+    @media print {
+      body { margin: 0; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  ${bodyHtml}
+  <script>window.onload = function () { setTimeout(function () { window.print(); }, 180); };</script>
+</body>
+</html>`);
+  win.document.close();
+}
+
+function buildTailoringTableHtml(item: OrderItemSnapshot): string {
+  const t = item.tailoring || ({} as BespokeTailoring);
+  const base = t.baseMeasurements || {};
+  const rows = TAILOR_ZONE_ROWS.map((z) => {
+    const adj = Number(t[z.adjKey] as number | undefined) || 0;
+    const baseVal = Number(base[z.key] || 0) || undefined;
+    return `<tr>
+      <td>${z.label}</td>
+      <td>${baseVal ? `${baseVal} cm` : '—'}</td>
+      <td>${fmtAdj(adj)}</td>
+      <td><strong>${finalCm(baseVal, adj)}</strong></td>
+    </tr>`;
+  }).join('');
+  return `
+    <table class="tailor-table">
+      <thead><tr><th>Measurement</th><th>Base</th><th>Adjustment</th><th>Final</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="tailor-meta">Fit: <strong>${t.fit || '—'}</strong> · Size: <strong>${t.size || '—'}</strong> · Collar: <strong>${t.collar || '—'}</strong> · Cuff: <strong>${t.cuff || '—'}</strong>${
+      t.monogram ? ` · Monogram: <strong>${t.monogram}</strong>` : ''
+    }${t.tailoringSurcharge ? ` · Tailoring fee: ${t.tailoringSurcharge}` : ''}</div>
+  `;
+}
 
 const FITS: Array<TailoringSizeSpec['fit']> = ['Regular Fit', 'Slim Fit', 'Contemporary Fit'];
 const SIZES = [
@@ -502,27 +591,175 @@ export const OrderDetailModal: React.FC<{
     }
   };
 
+  const printShippingLabel = () => {
+    const barcode = code128Svg(order.order_number, { height: 56, moduleWidth: 1.5 });
+    const itemsSummary = order.items
+      .map(
+        (it) =>
+          `<div class="line"><strong>${it.quantity}×</strong> ${it.title} · ${it.tailoring.fit} / ${it.tailoring.size} · ${it.tailoring.collar} / ${it.tailoring.cuff}</div>`
+      )
+      .join('');
+    openPrintWindow(
+      `Label ${order.order_number}`,
+      `<div class="label">
+        <div class="brand">Monte Napoleone 1974</div>
+        <div class="order">${order.order_number}${order.is_b2b ? ' · B2B' : ' · B2C'}</div>
+        <div class="barcode">${barcode}</div>
+        <div class="human">${order.order_number}</div>
+        <div class="ship">
+          <div><strong>${order.customer_name}</strong></div>
+          <div>${order.shipping_address}</div>
+          <div>${order.shipping_postal_code} ${order.shipping_city}</div>
+          <div>${order.shipping_country}</div>
+          ${order.company_name ? `<div class="co">${order.company_name}</div>` : ''}
+        </div>
+        <div class="items">${itemsSummary}</div>
+        ${order.dhl_tracking_number ? `<div class="dhl">DHL: ${order.dhl_tracking_number}</div>` : ''}
+      </div>`,
+      `
+      .label { width: 100mm; min-height: 150mm; padding: 8mm; box-sizing: border-box; border: 1px solid #ccc; }
+      .brand { font-size: 12px; margin-bottom: 4px; color: #142B4E; }
+      .order { font-family: var(--font-ui); font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+      .barcode { margin: 6px 0; }
+      .human { font-family: var(--font-ui); font-size: 11px; letter-spacing: 0.08em; margin-bottom: 10px; }
+      .ship { font-size: 12px; line-height: 1.35; margin-bottom: 10px; }
+      .co { margin-top: 4px; font-weight: 600; color: #142B4E; }
+      .items { font-size: 10px; border-top: 1px solid #ddd; padding-top: 8px; }
+      .line { margin-bottom: 4px; }
+      .dhl { margin-top: 10px; font-family: var(--font-ui); font-size: 11px; font-weight: 600; }
+      @page { size: 100mm 150mm; margin: 0; }
+      `
+    );
+  };
+
+  const printOrderSheet = () => {
+    const abs = (url: string) => {
+      if (!url) return '';
+      if (url.startsWith('http') || url.startsWith('data:')) return url;
+      return `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
+    };
+    const itemBlocks = order.items
+      .map(
+        (it, idx) => `
+      <section class="item">
+        <div class="item-head">
+          <div>
+            <div class="item-title">${idx + 1}. ${it.title}</div>
+            <div class="sku">SKU ${it.sku} · Qty ${it.quantity} · ${formatRegionalPrice(it.unitPrice, order.region_code)} each</div>
+          </div>
+          <img src="${abs(it.image)}" alt="" class="thumb" />
+        </div>
+        ${buildTailoringTableHtml(it)}
+      </section>`
+      )
+      .join('');
+    const barcode = code128Svg(order.order_number, { height: 40, moduleWidth: 1.2 });
+    openPrintWindow(
+      `Order ${order.order_number}`,
+      `<div class="sheet">
+        <header>
+          <div>
+            <div class="brand">Monte Napoleone 1974</div>
+            <h1>Order work sheet</h1>
+            <div class="meta">${order.is_b2b ? 'B2B' : 'B2C'} · ${order.region_code.toUpperCase()} · ${order.created_at}</div>
+          </div>
+          <div class="right">
+            <div class="onum">${order.order_number}</div>
+            <div class="barcode">${barcode}</div>
+          </div>
+        </header>
+        <div class="grid">
+          <div>
+            <h2>Ship to</h2>
+            <div><strong>${order.customer_name}</strong></div>
+            <div>${order.customer_email} · ${order.customer_phone}</div>
+            <div>${order.shipping_address}</div>
+            <div>${order.shipping_postal_code} ${order.shipping_city}, ${order.shipping_country}</div>
+            ${
+              order.is_b2b
+                ? `<div class="b2b">Company: ${order.company_name || '—'} · Org ${order.org_number || '—'}</div>`
+                : ''
+            }
+          </div>
+          <div>
+            <h2>Payment & shipping</h2>
+            <div>Payment: ${order.payment_method.replace('_', ' ')} · ${order.payment_status}</div>
+            <div>Reference: ${order.payment_reference}</div>
+            <div>Total: <strong>${formatRegionalPrice(order.total, order.region_code)}</strong></div>
+            <div>DHL: ${order.dhl_tracking_number || 'Label pending'} · ${order.dhl_status}</div>
+            <div>Fulfillment: ${order.order_status}</div>
+          </div>
+        </div>
+        <h2>Atelier / custom tailoring</h2>
+        ${itemBlocks}
+        ${order.notes ? `<div class="notes"><h2>Internal notes</h2><p>${order.notes}</p></div>` : ''}
+      </div>`,
+      `
+      .sheet { padding: 16mm; max-width: 210mm; margin: 0 auto; }
+      header { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #142B4E; padding-bottom: 12px; margin-bottom: 16px; }
+      .brand { color: #142B4E; font-size: 13px; }
+      h1 { font-size: 20px; margin: 4px 0; }
+      .meta, .sku { font-size: 11px; color: #555; }
+      .onum { font-family: var(--font-ui); font-size: 18px; font-weight: 600; text-align: right; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; font-size: 12px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #142B4E; margin: 0 0 6px; }
+      .item { border: 1px solid #ddd; padding: 10px; margin-bottom: 12px; page-break-inside: avoid; }
+      .item-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+      .item-title { font-family: var(--font-ui); font-size: 13px; font-weight: 600; text-transform: uppercase; }
+      .thumb { width: 48px; height: 56px; object-fit: cover; background: #eee; }
+      .tailor-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      .tailor-table th, .tailor-table td { border: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+      .tailor-table th { background: #f5f5f5; font-family: var(--font-ui); font-weight: 500; }
+      .tailor-meta { margin-top: 6px; font-size: 11px; }
+      .b2b, .notes { margin-top: 8px; font-size: 12px; }
+      .notes p { white-space: pre-wrap; }
+      @page { size: A4; margin: 10mm; }
+      `
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-3xl bg-white border border-black/15 shadow-2xl p-6 max-h-[90vh] overflow-y-auto space-y-5 text-xs">
-        <div className="flex items-center justify-between border-b border-black/10 pb-3">
+      <div className="relative w-full max-w-3xl bg-white border border-black/15 shadow-2xl p-6 max-h-[90vh] overflow-y-auto space-y-5 text-xs admin-app">
+        <div className="flex items-start justify-between gap-3 border-b border-black/10 pb-3">
           <div>
             <h2 className="text-sm font-semibold uppercase tracking-wider font-mono-tabular">
               Order {order.order_number}
             </h2>
             <p className="text-[11px] text-neutral-500">
               {order.region_code.toUpperCase()} ({order.currency_code}) · Placed {order.created_at}
+              {order.is_b2b ? ' · B2B' : ' · B2C'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close order drawer"
-            className="p-1 text-neutral-500 hover:text-black cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={printShippingLabel}
+              className="px-2.5 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 inline-flex items-center gap-1.5 cursor-pointer"
+              title="Print shipping label with barcode"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Print Label</span>
+            </button>
+            <button
+              type="button"
+              onClick={printOrderSheet}
+              className="px-2.5 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 inline-flex items-center gap-1.5 cursor-pointer"
+              title="Print full order & tailoring sheet"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Order</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close order drawer"
+              className="p-1 text-neutral-500 hover:text-black cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAFAFA] border border-neutral-200 p-4">
@@ -575,62 +812,101 @@ export const OrderDetailModal: React.FC<{
         {/* Itemized Shirts & Tailor Work Ticket */}
         <div className="space-y-2">
           <div className="font-semibold uppercase tracking-wider text-neutral-600">
-            Tailor Atelier Work Ticket ({order.items.length} item line(s))
+            Custom Tailoring ({order.items.length} line{order.items.length === 1 ? '' : 's'})
           </div>
-          <div className="divide-y divide-neutral-200 border border-neutral-200">
-            {order.items.map((item, idx) => (
-              <div key={idx} className="p-3 flex gap-3 items-start bg-white">
-                <img
-                  src={item.image}
-                  alt={item.title}
-                  className="w-14 h-16 object-cover bg-[#E6E6E6] shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between gap-2">
-                    <span className="font-semibold uppercase">{item.title}</span>
-                    <span className="font-mono-tabular font-semibold">
-                      {item.quantity} × {formatRegionalPrice(item.unitPrice, order.region_code)}
-                    </span>
+          <div className="space-y-3">
+            {order.items.map((item, idx) => {
+              const t = item.tailoring || ({} as BespokeTailoring);
+              const base = t.baseMeasurements || {};
+              return (
+                <div key={idx} className="border border-neutral-200 bg-white p-3 space-y-3">
+                  <div className="flex gap-3 items-start">
+                    <img
+                      src={item.image}
+                      alt={item.title}
+                      className="w-14 h-16 object-cover bg-[#E6E6E6] shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between gap-2">
+                        <span className="font-semibold uppercase">{item.title}</span>
+                        <span className="font-mono-tabular font-semibold shrink-0">
+                          {item.quantity} × {formatRegionalPrice(item.unitPrice, order.region_code)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-neutral-600 mt-0.5 font-mono-tabular">
+                        SKU {item.sku}
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                        <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
+                          Fit: <strong>{t.fit || '—'}</strong>
+                        </div>
+                        <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
+                          Size: <strong>{t.size || '—'}</strong>
+                        </div>
+                        <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
+                          Collar: <strong>{t.collar || '—'}</strong>
+                        </div>
+                        <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
+                          Cuff: <strong>{t.cuff || '—'}</strong>
+                        </div>
+                      </div>
+                      {t.monogram && (
+                        <div className="mt-1.5 text-[11px] px-2 py-1 bg-amber-50 border border-amber-200 text-amber-950 inline-block">
+                          Monogram / embroidery: <strong>{t.monogram}</strong>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-neutral-600 mt-0.5 font-mono-tabular">
-                    SKU {item.sku} · {item.tailoring.fit} · {item.tailoring.size} · Collar: {item.tailoring.collar} · Cuff: {item.tailoring.cuff}
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[420px] border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-[#F5F7FA] text-left">
+                          <th className="border border-neutral-200 px-2 py-1.5 font-medium">Measurement</th>
+                          <th className="border border-neutral-200 px-2 py-1.5 font-medium">Base</th>
+                          <th className="border border-neutral-200 px-2 py-1.5 font-medium">Adjustment</th>
+                          <th className="border border-neutral-200 px-2 py-1.5 font-medium">Final</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {TAILOR_ZONE_ROWS.map((z) => {
+                          const adj = Number(t[z.adjKey] as number | undefined) || 0;
+                          const baseVal = Number(base[z.key] || 0) || undefined;
+                          const changed = adj !== 0;
+                          return (
+                            <tr
+                              key={z.key}
+                              className={changed ? 'bg-[#142B4E]/[0.04]' : 'bg-white'}
+                            >
+                              <td className="border border-neutral-200 px-2 py-1.5">{z.label}</td>
+                              <td className="border border-neutral-200 px-2 py-1.5 font-mono-tabular">
+                                {baseVal ? `${baseVal} cm` : '—'}
+                              </td>
+                              <td
+                                className={`border border-neutral-200 px-2 py-1.5 font-mono-tabular ${
+                                  changed ? 'text-[#142B4E] font-semibold' : 'text-neutral-500'
+                                }`}
+                              >
+                                {fmtAdj(adj)}
+                              </td>
+                              <td className="border border-neutral-200 px-2 py-1.5 font-mono-tabular font-semibold">
+                                {finalCm(baseVal, adj)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-mono-tabular">
-                    <span className="px-2 py-0.5 bg-neutral-100">
-                      Len: {item.tailoring.lengthAdjustmentCm >= 0 ? `+${item.tailoring.lengthAdjustmentCm}` : item.tailoring.lengthAdjustmentCm}cm
-                    </span>
-                    <span className="px-2 py-0.5 bg-neutral-100">
-                      Slv: {item.tailoring.sleeveAdjustmentCm >= 0 ? `+${item.tailoring.sleeveAdjustmentCm}` : item.tailoring.sleeveAdjustmentCm}cm
-                    </span>
-                    {(item.tailoring.waistAdjustmentCm || 0) !== 0 && (
-                      <span className="px-2 py-0.5 bg-[#142B4E]/10 text-[#142B4E]">
-                        Waist: {item.tailoring.waistAdjustmentCm! > 0 ? `+${item.tailoring.waistAdjustmentCm}` : item.tailoring.waistAdjustmentCm}cm
-                      </span>
-                    )}
-                    {(item.tailoring.chestAdjustmentCm || 0) !== 0 && (
-                      <span className="px-2 py-0.5 bg-[#142B4E]/10 text-[#142B4E]">
-                        Chest: {item.tailoring.chestAdjustmentCm! > 0 ? `+${item.tailoring.chestAdjustmentCm}` : item.tailoring.chestAdjustmentCm}cm
-                      </span>
-                    )}
-                    {(item.tailoring.bottomHemAdjustmentCm || 0) !== 0 && (
-                      <span className="px-2 py-0.5 bg-[#142B4E]/10 text-[#142B4E]">
-                        Hem: {item.tailoring.bottomHemAdjustmentCm! > 0 ? `+${item.tailoring.bottomHemAdjustmentCm}` : item.tailoring.bottomHemAdjustmentCm}cm
-                      </span>
-                    )}
-                    {(item.tailoring.shoulderAdjustmentCm || 0) !== 0 && (
-                      <span className="px-2 py-0.5 bg-[#142B4E]/10 text-[#142B4E]">
-                        Shoulder: {item.tailoring.shoulderAdjustmentCm! > 0 ? `+${item.tailoring.shoulderAdjustmentCm}` : item.tailoring.shoulderAdjustmentCm}cm
-                      </span>
-                    )}
-                    {item.tailoring.monogram && (
-                      <span className="px-2 py-0.5 bg-amber-100 text-amber-900">
-                        Monogram: {item.tailoring.monogram}
-                      </span>
-                    )}
-                  </div>
+                  {typeof t.tailoringSurcharge === 'number' && t.tailoringSurcharge > 0 && (
+                    <div className="text-[11px] text-neutral-600">
+                      Tailoring surcharge:{' '}
+                      <strong>{formatRegionalPrice(t.tailoringSurcharge, order.region_code)}</strong>
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
