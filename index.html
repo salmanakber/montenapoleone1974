@@ -23,6 +23,40 @@
     <meta name="twitter:description" content="Founded in Treviso, Italy in 1974. Multi-region bespoke Italian shirting with tailored measurements, regional warehouses, and worldwide DHL delivery." />
     <meta name="twitter:image" content="/assets/aistudio/logo__2__1ee1df15.png" />
     <script id="mn-structured-data" type="application/ld+json">{}</script>
+    <!-- Hide SEO prerender shells from real users; keep markup for crawlers. -->
+    <style id="mn-boot">
+      html.js #root:has(> [data-prerender]) {
+        min-height: 100vh;
+        background: #fff;
+      }
+      html.js #root:has(> [data-prerender])::before {
+        content: 'Monte Napoleone 1974';
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #fff;
+        color: #142b4e;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 12px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+      html.js [data-prerender] {
+        position: absolute !important;
+        width: 1px !important;
+        height: 1px !important;
+        padding: 0 !important;
+        margin: -1px !important;
+        overflow: hidden !important;
+        clip: rect(0, 0, 0, 0) !important;
+        white-space: nowrap !important;
+        border: 0 !important;
+      }
+    </style>
+    <script>document.documentElement.classList.add('js');</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Figtree:ital,wght@0,300..900;1,300..900&family=Rubik:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet" />

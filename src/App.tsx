@@ -51,6 +51,7 @@ import { CartDrawer, countCartBadgeEntries, resolveCartChannel } from './compone
 import { CheckoutView } from './components/CheckoutView.tsx';
 import { AccountView, B2BView } from './components/B2BAndAccountView.tsx';
 import { AdminDashboard } from './components/AdminDashboard.tsx';
+import { NotFoundView } from './components/NotFoundView.tsx';
 import { Footer } from './components/Footer.tsx';
 import { InfoModal, SearchModal } from './components/Modals.tsx';
 import { FirstOrderPopup } from './components/FirstOrderPopup.tsx';
@@ -100,6 +101,7 @@ const PROMO_CLAIMED_STORAGE_KEY = 'mn_first_order_promo_claimed_v1';
 
 function getSavedRegionFallback(): RegionCode {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'en';
     const saved = window.localStorage.getItem('mn_region');
     if (saved === 'en' || saved === 'no' || saved === 'it' || saved === 'vn') return saved;
   } catch {
@@ -110,6 +112,7 @@ function getSavedRegionFallback(): RegionCode {
 
 function getInitialPromoClaimed(): boolean {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     return window.localStorage.getItem(PROMO_CLAIMED_STORAGE_KEY) === '1';
   } catch {
     return false;
@@ -119,6 +122,7 @@ function getInitialPromoClaimed(): boolean {
 export default function App() {
   const initialRoute = useMemo(() => {
     try {
+      if (typeof window === 'undefined') return { view: 'home' as AppView };
       return parseStorefrontUrl(window.location.pathname);
     } catch {
       return { view: 'home' as AppView };
@@ -150,6 +154,8 @@ export default function App() {
     DEFAULT_TAILORING_SURCHARGE
   );
   const [loading, setLoading] = useState(true);
+  /** Tracks PDP slug lookup so missing products show 404 instead of admin login. */
+  const [productLookup, setProductLookup] = useState<'idle' | 'loading' | 'missing'>('idle');
 
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
   const [adminTab, setAdminTab] = useState<AdminTab>(initialRoute.adminTab || 'overview');
@@ -282,6 +288,7 @@ export default function App() {
   }, []);
 
   const hasProductsRef = useRef(false);
+  const [storefrontEpoch, setStorefrontEpoch] = useState(0);
   useEffect(() => {
     hasProductsRef.current = products.length > 0;
   }, [products.length]);
@@ -343,6 +350,7 @@ export default function App() {
             };
           })
         );
+        setStorefrontEpoch((n) => n + 1);
       }
     } catch (err) {
       console.error('Storefront bootstrap failed', err);
@@ -554,19 +562,33 @@ export default function App() {
     [products, selectedSlug]
   );
 
-  // Hydrate full PDP fields (SEO + complete variant matrix) when opening a product
+  // Hydrate full PDP fields (SEO, full description, variant matrix) when opening a product.
+  // Bootstrap already lists most shirts, so this must run even when the product is in memory.
+  // If the slug is unknown, mark lookup missing so we render 404 (never AdminDashboard).
   useEffect(() => {
-    if (activeView !== 'product' || !selectedSlug) return;
+    if (activeView !== 'product' || !selectedSlug) {
+      setProductLookup('idle');
+      return;
+    }
     let cancelled = false;
+    const alreadyListed = products.some((p) => p.slug === selectedSlug);
+    if (!alreadyListed) setProductLookup('loading');
     void (async () => {
       try {
         const res = await fetch(
           `/api/storefront/product/${encodeURIComponent(selectedSlug)}?region=${regionCode}`
         );
-        if (!res.ok) return;
+        if (cancelled) return;
+        if (!res.ok) {
+          if (!alreadyListed) setProductLookup('missing');
+          return;
+        }
         const data = await res.json();
         const full = data?.product as Product | undefined;
-        if (!full || cancelled) return;
+        if (!full) {
+          if (!alreadyListed) setProductLookup('missing');
+          return;
+        }
         setProducts((prev) => {
           const idx = prev.findIndex((p) => p.id === full.id || p.slug === full.slug);
           if (idx < 0) return [...prev, full];
@@ -574,14 +596,17 @@ export default function App() {
           next[idx] = { ...next[idx], ...full };
           return next;
         });
+        setProductLookup('idle');
       } catch {
-        /* keep slim bootstrap product */
+        if (!cancelled && !alreadyListed) setProductLookup('missing');
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeView, selectedSlug, regionCode]);
+    // products is read only to skip the loading flash; re-hydrate after bootstrap via storefrontEpoch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView, selectedSlug, regionCode, storefrontEpoch]);
 
   useEffect(() => {
     try {
@@ -1095,6 +1120,17 @@ export default function App() {
             onOpenReturnForm={() => setInfoModal('return_form')}
             onProductReviewSubmitted={() => fetchStorefront(regionCode)}
           />
+        ) : activeView === 'product' && productLookup === 'missing' ? (
+          <NotFoundView
+            region={activeRegion}
+            slug={selectedSlug}
+            onGoHome={() => navigate('home')}
+            onGoShop={() => navigate('catalog', { category: 'all' })}
+          />
+        ) : activeView === 'product' ? (
+          <div className="pt-32 pb-24 text-center text-xs uppercase tracking-widest text-neutral-400">
+            Monte Napoleone 1974...
+          </div>
         ) : activeView === 'b2b' ? (
           <B2BView
             region={activeRegion}
@@ -1165,7 +1201,7 @@ export default function App() {
               navigate('product', { slug, reviewToken: invToken || null })
             }
           />
-        ) : (
+        ) : activeView === 'admin' ? (
           <AdminDashboard
             authToken={authToken}
             authUser={authUser}
@@ -1179,6 +1215,12 @@ export default function App() {
             }}
             onRefreshStorefront={() => fetchStorefront(regionCode)}
             onBackToStorefront={() => navigate('home')}
+          />
+        ) : (
+          <NotFoundView
+            region={activeRegion}
+            onGoHome={() => navigate('home')}
+            onGoShop={() => navigate('catalog', { category: 'all' })}
           />
         )}
       </div>

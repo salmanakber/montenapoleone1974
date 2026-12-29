@@ -27,6 +27,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  Minimize2,
   Package,
   Plus,
   RefreshCw,
@@ -192,7 +193,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [products, setProducts] = useState<Product[]>([]);
   const [adminDataLoading, setAdminDataLoading] = useState(false);
-  const [seoAiBusyRegion, setSeoAiBusyRegion] = useState<RegionCode | null>(null);
+  const [copyAiBusyKey, setCopyAiBusyKey] = useState<string | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [media, setMedia] = useState<MediaAsset[]>([]);
   const [b2bList, setB2bList] = useState<B2BInquiry[]>([]);
@@ -290,6 +291,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
   const [productBulkBusy, setProductBulkBusy] = useState(false);
   const [productBulkMsg, setProductBulkMsg] = useState<string | null>(null);
+  const [imageOptimizeBusy, setImageOptimizeBusy] = useState(false);
+  const [productOptimizeBusyId, setProductOptimizeBusyId] = useState<number | null>(null);
+  const [galleryOptimizeBusyUrl, setGalleryOptimizeBusyUrl] = useState<string | null>(null);
+  const [imageStatusByUrl, setImageStatusByUrl] = useState<
+    Record<string, { needsOptimize: boolean; skipReason: string | null; bytes: number | null }>
+  >({});
+  const [productImageStatus, setProductImageStatus] = useState<
+    Record<number, { needsOptimize: boolean; unoptimizedCount: number; imageCount: number }>
+  >({});
 
   // Per-Product Variations editor inside Edit Modal
   const [editVarFitInput, setEditVarFitInput] = useState('');
@@ -392,9 +402,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     '45 / 3XL',
     '46 / 4XL',
   ] as const;
-  type EditProductTab = 'gallery' | 'categories' | 'variants' | 'regions' | 'report';
+  type EditProductTab = 'details' | 'gallery' | 'categories' | 'variants' | 'regions' | 'report';
   type CreateProductTab = 'gallery' | 'details' | 'attributes';
-  const [editProductTab, setEditProductTab] = useState<EditProductTab>('gallery');
+  const [editProductTab, setEditProductTab] = useState<EditProductTab>('details');
+  const [editProductSaveError, setEditProductSaveError] = useState<string | null>(null);
+  const [editProductSaveNotice, setEditProductSaveNotice] = useState<string | null>(null);
+  const [editProductSaving, setEditProductSaving] = useState(false);
   const [createProductTab, setCreateProductTab] = useState<CreateProductTab>('details');
   const [productReportTarget, setProductReportTarget] = useState<Product | null>(null);
   const [duplicateBusyId, setDuplicateBusyId] = useState<number | null>(null);
@@ -427,17 +440,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!authToken || !authUser) return;
     setAdminDataLoading(true);
     const headers = { Authorization: `Bearer ${authToken}` };
+    // Overview/reports are ops dashboards — not granted by product-edit alone.
     const canOverview =
       hasPermission(authUser, 'manage_orders') ||
       hasPermission(authUser, 'manage_pricing') ||
-      hasPermission(authUser, 'manage_inventory') ||
-      hasPermission(authUser, 'manage_products');
+      hasPermission(authUser, 'manage_inventory');
     const canCatalog =
       hasPermission(authUser, 'manage_products') ||
       hasPermission(authUser, 'manage_inventory') ||
       hasPermission(authUser, 'manage_pricing');
-    const canTailoring =
-      hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings');
+    // Tailoring / collar studio = store settings, not "Edit Products & Translations".
+    const canTailoring = hasPermission(authUser, 'manage_settings');
     const canReports =
       hasPermission(authUser, 'manage_orders') ||
       hasPermission(authUser, 'manage_pricing') ||
@@ -532,19 +545,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           .then((d) => d?.staff && setStaffList(d.staff))
       );
     }
+    // Product editors still need category list for filters / assignment; hero is settings-only.
     if (hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings')) {
       reqs.push(
-        fetch('/api/admin/hero-slides', { headers })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => d?.slides && setHeroSlides(d.slides)),
         fetch('/api/admin/categories', { headers })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => d?.categories && setCategories(d.categories))
       );
     }
-
     if (hasPermission(authUser, 'manage_settings')) {
       reqs.push(
+        fetch('/api/admin/hero-slides', { headers })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.slides && setHeroSlides(d.slides)),
         fetch('/api/admin/regions', { headers })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
@@ -586,8 +599,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return (
           hasPermission(authUser, 'manage_orders') ||
           hasPermission(authUser, 'manage_pricing') ||
-          hasPermission(authUser, 'manage_inventory') ||
-          hasPermission(authUser, 'manage_products')
+          hasPermission(authUser, 'manage_inventory')
         );
       }
       if (id === 'reports') {
@@ -617,6 +629,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return hasPermission(authUser, 'manage_settings') || hasPermission(authUser, 'manage_b2b');
       }
       if (id === 'staff') return hasPermission(authUser, 'manage_staff');
+      // Storefront structure / studios — Store Settings only (not product-edit).
       if (
         id === 'categories' ||
         id === 'tailoring' ||
@@ -624,7 +637,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id === 'menu' ||
         id === 'hero'
       ) {
-        return hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings');
+        return hasPermission(authUser, 'manage_settings');
       }
       if (id === 'promotions' || id === 'ai' || id === 'settings') {
         return hasPermission(authUser, 'manage_settings');
@@ -635,15 +648,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return false;
     };
     if (!allowed(activeTab)) {
-      const fallback: AdminTab = allowed('overview') ? 'overview' : 'profile';
+      const fallback: AdminTab = allowed('overview')
+        ? 'overview'
+        : allowed('products')
+          ? 'products'
+          : allowed('media')
+            ? 'media'
+            : 'profile';
       setActiveTab(fallback);
       onTabChange?.(fallback);
     }
   }, [authUser, activeTab, onTabChange]);
 
-  const handleGenerateProductSeo = async (rc: RegionCode) => {
+  const handleGenerateProductCopy = async (
+    rc: RegionCode,
+    field: 'title' | 'description' | 'seo_title' | 'seo_description' | 'seo_keywords' | 'seo'
+  ) => {
     if (!authToken || !editingProduct) return;
-    setSeoAiBusyRegion(rc);
+    const busyKey = `${rc}:${field}`;
+    setCopyAiBusyKey(busyKey);
     try {
       const loc = editingProduct.localizations?.[rc];
       const res = await fetch('/api/admin/products/generate-seo', {
@@ -654,40 +677,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         },
         body: JSON.stringify({
           region: rc,
+          field,
           sku: editingProduct.sku,
           title: loc?.title || editingProduct.title,
           subtitle: loc?.subtitle || editingProduct.subtitle,
           description: loc?.description || editingProduct.description,
           fabric_spec: editingProduct.fabric_spec,
           category_slug: editingProduct.category_slug,
+          localizations: editingProduct.localizations || {},
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        window.alert(data.error || 'Could not generate SEO.');
+        window.alert(data.error || 'Could not generate copy.');
         return;
       }
       setEditingProduct((prev) => {
         if (!prev?.localizations?.[rc]) return prev;
+        const current = prev.localizations[rc];
+        if (field === 'seo') {
+          return {
+            ...prev,
+            localizations: {
+              ...prev.localizations,
+              [rc]: {
+                ...current,
+                seo_title: String(data.seo_title || current.seo_title || ''),
+                seo_description: String(data.seo_description || current.seo_description || ''),
+                seo_keywords: String(data.seo_keywords || current.seo_keywords || ''),
+              },
+            },
+          };
+        }
+        const text = String(data.text || '').trim();
+        if (!text) return prev;
         return {
           ...prev,
+          title: field === 'title' && rc === 'en' ? text : prev.title,
+          description: field === 'description' && rc === 'en' ? text : prev.description,
           localizations: {
             ...prev.localizations,
-            [rc]: {
-              ...prev.localizations[rc],
-              seo_title: String(data.seo_title || prev.localizations[rc].seo_title || ''),
-              seo_description: String(
-                data.seo_description || prev.localizations[rc].seo_description || ''
-              ),
-              seo_keywords: String(data.seo_keywords || prev.localizations[rc].seo_keywords || ''),
-            },
+            [rc]: { ...current, [field]: text },
           },
         };
       });
     } catch {
-      window.alert('Network error generating SEO.');
+      window.alert('Network error generating copy.');
     } finally {
-      setSeoAiBusyRegion(null);
+      setCopyAiBusyKey(null);
     }
   };
 
@@ -702,6 +739,143 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       loadAdminData();
     }
   }, [authToken, authUser, loadAdminData]);
+
+  const applyImageReplacements = (replacements: Record<string, string>) => {
+    if (!replacements || Object.keys(replacements).length === 0) return;
+    const swap = (url: string) => replacements[url] || url;
+    setProducts((prev) =>
+      prev.map((p) => ({
+        ...p,
+        primary_image: swap(p.primary_image),
+        secondary_image: swap(p.secondary_image),
+        gallery: Array.isArray(p.gallery) ? p.gallery.map((u) => swap(u)) : p.gallery,
+      }))
+    );
+    setEditingProduct((prev) =>
+      prev
+        ? {
+            ...prev,
+            primary_image: swap(prev.primary_image),
+            secondary_image: swap(prev.secondary_image),
+            gallery: Array.isArray(prev.gallery) ? prev.gallery.map((u) => swap(u)) : prev.gallery,
+          }
+        : prev
+    );
+    setEditGallerySlots((prev) => prev.map((u) => swap(u)));
+  };
+
+  const refreshImageOptimizeStatus = async (opts?: { productIds?: number[]; urls?: string[] }) => {
+    if (!authToken) return;
+    const productIds = opts?.productIds || [];
+    const urls = opts?.urls || [];
+    if (productIds.length === 0 && urls.length === 0) return;
+    try {
+      const res = await fetch('/api/admin/images/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ productIds, urls }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+      if (Array.isArray(data.images)) {
+        setImageStatusByUrl((prev) => {
+          const next = { ...prev };
+          for (const img of data.images) {
+            next[String(img.url)] = {
+              needsOptimize: Boolean(img.needsOptimize),
+              skipReason: img.skipReason || null,
+              bytes: typeof img.bytes === 'number' ? img.bytes : null,
+            };
+          }
+          return next;
+        });
+      }
+      if (data.products && typeof data.products === 'object') {
+        setProductImageStatus((prev) => ({ ...prev, ...data.products }));
+      }
+    } catch {
+      /* status is advisory */
+    }
+  };
+
+  const handleOptimizeImages = async (opts: {
+    productIds?: number[];
+    urls?: string[];
+    busyProductId?: number | null;
+    busyUrl?: string | null;
+  }) => {
+    if (!authToken || imageOptimizeBusy) return;
+    setImageOptimizeBusy(true);
+    setProductOptimizeBusyId(opts.busyProductId ?? null);
+    setGalleryOptimizeBusyUrl(opts.busyUrl ?? null);
+    setProductBulkMsg(null);
+    try {
+      const res = await fetch('/api/admin/images/optimize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          productIds: opts.productIds || [],
+          urls: opts.urls || [],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setProductBulkMsg(String(data.error || 'Image optimization failed.'));
+        return;
+      }
+      applyImageReplacements(data.replacements || {});
+      const savedKb = Math.round(Number(data.savedBytes || 0) / 1024);
+      setProductBulkMsg(
+        `Optimized ${data.optimizedCount || 0} image(s), skipped ${data.skippedCount || 0}. Saved ${savedKb} KB. Original files were kept.`
+      );
+      await loadAdminData();
+      onRefreshStorefront();
+      await refreshImageOptimizeStatus({
+        productIds: opts.productIds || [],
+        urls: [
+          ...(opts.urls || []),
+          ...Object.values((data.replacements || {}) as Record<string, string>),
+        ],
+      });
+    } catch {
+      setProductBulkMsg('Network error optimizing images.');
+    } finally {
+      setImageOptimizeBusy(false);
+      setProductOptimizeBusyId(null);
+      setGalleryOptimizeBusyUrl(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!authToken || !hasPermission(authUser, 'manage_products') || products.length === 0) return;
+    const ids = products.map((p) => p.id);
+    let cancelled = false;
+    void (async () => {
+      for (let i = 0; i < ids.length; i += 40) {
+        if (cancelled) return;
+        await refreshImageOptimizeStatus({ productIds: ids.slice(i, i + 40) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // refreshImageOptimizeStatus is recreated each render; products/auth are the real triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, authUser, products]);
+
+  useEffect(() => {
+    if (!authToken || !editingProduct || editProductTab !== 'gallery') return;
+    const urls = editGallerySlots.filter(Boolean);
+    if (urls.length === 0) return;
+    void refreshImageOptimizeStatus({ urls, productIds: [editingProduct.id] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, editingProduct?.id, editProductTab, editGallerySlots.join('|')]);
 
   // Soft-poll orders so notification badge updates without wiping other admin work
   useEffect(() => {
@@ -1151,6 +1325,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleBulkOptimizeProducts = async () => {
+    if (!authToken || selectedProductIds.length === 0 || imageOptimizeBusy) return;
+    await handleOptimizeImages({ productIds: selectedProductIds });
+  };
+
   const handleBulkDeleteProducts = async () => {
     if (!authToken || selectedProductIds.length === 0 || productBulkBusy) return;
     setProductBulkBusy(true);
@@ -1220,6 +1399,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSaveProductEdit = async () => {
     if (!authToken || !editingProduct) return;
+    setEditProductSaveError(null);
+    setEditProductSaveNotice(null);
+    setEditProductSaving(true);
     const assigned =
       Array.isArray(editingProduct.category_slugs) && editingProduct.category_slugs.length > 0
         ? editingProduct.category_slugs
@@ -1252,6 +1434,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     const payload: Product = {
       ...editingProduct,
+      sku: String(editingProduct.sku || '').trim(),
+      slug: String(editingProduct.slug || '').trim(),
       primary_image: nextPrimary,
       secondary_image: nextSecondary,
       gallery: orderedGallery,
@@ -1261,18 +1445,62 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       category_slugs: assigned,
       sizes: activeVariantSizes.length > 0 ? activeVariantSizes : editingProduct.sizes,
     };
-    const res = await fetch(`/api/admin/products/${editingProduct.id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      setEditingProduct(null);
-      loadAdminData();
+    try {
+      const res = await fetch(`/api/admin/products/${editingProduct.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setEditProductSaveNotice('Product saved. You can keep editing.');
+        setEditingProduct((prev) => (prev ? { ...prev, ...payload, id: prev.id } : prev));
+        loadAdminData();
+        onRefreshStorefront();
+      } else {
+        setEditProductSaveError(String((data as { error?: string }).error || 'Could not save product.'));
+      }
+    } catch {
+      setEditProductSaveError('Network error saving product.');
+    } finally {
+      setEditProductSaving(false);
+    }
+  };
+
+  const handleToggleProductPublished = async (product: Product, nextPublished: boolean) => {
+    if (!authToken || !hasPermission(authUser, 'manage_products')) return;
+    setProducts((prev) =>
+      prev.map((p) => (p.id === product.id ? { ...p, active: nextPublished } : p))
+    );
+    if (editingProduct?.id === product.id) {
+      setEditingProduct((prev) => (prev ? { ...prev, active: nextPublished } : prev));
+    }
+    try {
+      const res = await fetch(`/api/admin/products/${product.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ active: nextPublished }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setProducts((prev) =>
+          prev.map((p) => (p.id === product.id ? { ...p, active: product.active } : p))
+        );
+        window.alert(String((data as { error?: string }).error || 'Could not update publish status.'));
+        return;
+      }
       onRefreshStorefront();
+    } catch {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, active: product.active } : p))
+      );
+      window.alert('Network error updating publish status.');
     }
   };
 
@@ -1327,7 +1555,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setEditGallerySlots(slots);
         setEditGalleryVisibility(normalizeGalleryVisibility(cloned.gallery_slot_visible));
         setEditListingSlotIndex(resolveListingSlotIndex(slots, null, cloned.primary_image));
-        setEditProductTab('gallery');
+        setEditProductTab('details');
+        setEditProductSaveError(null);
+        setEditProductSaveNotice(null);
         setEditingProduct(cloned);
       }
     } catch {
@@ -1909,8 +2139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       visible:
         hasPermission(authUser, 'manage_orders') ||
         hasPermission(authUser, 'manage_pricing') ||
-        hasPermission(authUser, 'manage_inventory') ||
-        hasPermission(authUser, 'manage_products'),
+        hasPermission(authUser, 'manage_inventory'),
     },
     {
       id: 'reports',
@@ -1940,8 +2169,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: 'categories',
       label: 'Categories & Import',
       icon: <FolderTree className="w-4 h-4" />,
-      visible:
-        hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
+      visible: hasPermission(authUser, 'manage_settings'),
     },
     {
       id: 'variants',
@@ -1962,29 +2190,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: 'tailoring',
       label: 'Tailoring Size Matrix',
       icon: <Ruler className="w-4 h-4" />,
-      visible:
-        hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
+      visible: hasPermission(authUser, 'manage_settings'),
     },
     {
       id: 'collar_cuff',
       label: 'Collar & Cuff Studio',
       icon: <Scissors className="w-4 h-4" />,
-      visible:
-        hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
+      visible: hasPermission(authUser, 'manage_settings'),
     },
     {
       id: 'menu',
       label: 'Menu & Navigation',
       icon: <Compass className="w-4 h-4" />,
-      visible:
-        hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
+      visible: hasPermission(authUser, 'manage_settings'),
     },
     {
       id: 'hero',
       label: 'Home / Hero',
       icon: <Layers className="w-4 h-4" />,
-      visible:
-        hasPermission(authUser, 'manage_products') || hasPermission(authUser, 'manage_settings'),
+      visible: hasPermission(authUser, 'manage_settings'),
     },
     {
       id: 'promotions',
@@ -2920,8 +3144,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           className="px-2.5 py-1.5 border border-neutral-300 bg-white outline-none"
                         >
                           <option value="all">All status</option>
-                          <option value="active">Active</option>
-                          <option value="inactive">Inactive</option>
+                          <option value="active">Published</option>
+                          <option value="inactive">Unpublished</option>
                         </select>
                         <select
                           aria-label="Filter by flag"
@@ -2981,6 +3205,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {hasPermission(authUser, 'manage_products') && (
                           <button
                             type="button"
+                            data-testid="admin-products-bulk-optimize-btn"
+                            disabled={selectedProductIds.length === 0 || imageOptimizeBusy || productBulkBusy}
+                            onClick={() => void handleBulkOptimizeProducts()}
+                            className="px-3.5 py-1.5 bg-[#142B4E] hover:bg-[#0f213d] disabled:bg-neutral-300 text-white text-[11px] uppercase tracking-wider font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <Minimize2 className="w-3.5 h-3.5" />
+                            <span>
+                              {imageOptimizeBusy && selectedProductIds.length > 0 && !productOptimizeBusyId
+                                ? 'Optimizing...'
+                                : `Optimize Images (${selectedProductIds.length})`}
+                            </span>
+                          </button>
+                        )}
+                        {hasPermission(authUser, 'manage_products') && (
+                          <button
+                            type="button"
                             data-testid="admin-products-bulk-delete-btn"
                             disabled={selectedProductIds.length === 0 || productBulkBusy}
                             onClick={handleBulkDeleteProducts}
@@ -3021,6 +3261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               />
                             </th>
                             <th className="p-3">Shirt</th>
+                            <th className="p-3">Published</th>
                             <th className="p-3">EN (USD)</th>
                             <th className="p-3">NO (NOK)</th>
                             <th className="p-3">IT (EUR)</th>
@@ -3034,7 +3275,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             const isChecked = selectedProductIds.includes(p.id);
                             const badge = resolvePerfBadge(p.sku);
                             return (
-                              <tr key={p.id} className={isChecked ? 'bg-red-50/40' : 'hover:bg-neutral-50'}>
+                              <tr
+                                key={p.id}
+                                className={`${isChecked ? 'bg-red-50/40' : 'hover:bg-neutral-50'} ${
+                                  p.active ? '' : 'opacity-70'
+                                }`}
+                              >
                                 <td className="p-3">
                                   <input
                                     type="checkbox"
@@ -3076,6 +3322,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         )}
                                       </div>
                                       <div className="text-[11px] font-mono-tabular text-neutral-500">
+                                        {!p.active && (
+                                          <span className="mr-1.5 inline-flex px-1.5 py-0.5 bg-neutral-200 text-neutral-700 text-[9px] uppercase tracking-wider font-semibold">
+                                            Unpublished
+                                          </span>
+                                        )}
                                         {p.sku} ·{' '}
                                         {(p.category_slugs && p.category_slugs.length > 0
                                           ? p.category_slugs
@@ -3092,6 +3343,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       </div>
                                     </div>
                                   </div>
+                                </td>
+                                <td className="p-3">
+                                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`${p.active ? 'Unpublish' : 'Publish'} product ${p.sku}`}
+                                      disabled={!hasPermission(authUser, 'manage_products')}
+                                      checked={Boolean(p.active)}
+                                      onChange={(e) =>
+                                        void handleToggleProductPublished(p, e.target.checked)
+                                      }
+                                      className="accent-[#142B4E]"
+                                    />
+                                    <span className="text-[11px] uppercase tracking-wider text-neutral-600">
+                                      {p.active ? 'Live' : 'Off'}
+                                    </span>
+                                  </label>
                                 </td>
                                 {(['en', 'no', 'it', 'vn'] as const).map((rc) => {
                                   const loc = locs?.[rc];
@@ -3112,6 +3380,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 })}
                                 <td className="p-3 text-right">
                                   <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  {hasPermission(authUser, 'manage_products') && (
+                                    <button
+                                      type="button"
+                                      data-testid={`admin-product-optimize-${p.id}`}
+                                      disabled={imageOptimizeBusy}
+                                      onClick={() =>
+                                        void handleOptimizeImages({
+                                          productIds: [p.id],
+                                          busyProductId: p.id,
+                                        })
+                                      }
+                                      className="px-2.5 py-1.5 border border-neutral-300 text-neutral-700 hover:border-[#142B4E] hover:text-[#142B4E] text-[11px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                                      title={
+                                        productImageStatus[p.id]?.needsOptimize
+                                          ? `${productImageStatus[p.id].unoptimizedCount} image(s) can be compressed`
+                                          : 'Compress product images without a visible quality drop'
+                                      }
+                                    >
+                                      <Minimize2 className="w-3 h-3" />
+                                      {productOptimizeBusyId === p.id
+                                        ? '…'
+                                        : productImageStatus[p.id]?.needsOptimize
+                                          ? 'Compress'
+                                          : productImageStatus[p.id]
+                                            ? 'Optimized'
+                                            : 'Compress'}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -3145,7 +3441,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       setDragOverGalleryIdx(null);
                                       setEditVarFitInput('');
                                       setEditVarSizeInput('');
-                                      setEditProductTab('gallery');
+                                      setEditProductSaveError(null);
+                                      setEditProductSaveNotice(null);
+                                      setEditProductTab('details');
                                       setEditingProduct(cloned);
                                     }}
                                     className="px-2.5 py-1.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[11px] uppercase tracking-wider cursor-pointer"
@@ -3191,7 +3489,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           })}
                           {pagedProducts.length === 0 && (
                             <tr>
-                              <td colSpan={7} className="p-6 text-center text-neutral-500">
+                              <td colSpan={8} className="p-6 text-center text-neutral-500">
                                 No products match the current search/filters.
                               </td>
                             </tr>
@@ -4718,7 +5016,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setEditingProduct(null)}
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setEditProductSaveError(null);
+                    setEditProductSaveNotice(null);
+                  }}
                   className="p-1 text-neutral-500 hover:text-black cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -4727,6 +5029,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex flex-wrap gap-1">
                 {(
                   [
+                    ['details', 'Details'],
                     ['gallery', 'Gallery'],
                     ['categories', 'Categories'],
                     ['variants', 'Fit & Size'],
@@ -4751,6 +5054,240 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            {editProductSaveError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-700">
+                {editProductSaveError}
+              </div>
+            )}
+            {editProductSaveNotice && (
+              <div className="p-3 bg-[#F6F9F6] border border-[#4F8A47]/40 text-xs text-[#2D5728]">
+                {editProductSaveNotice}
+              </div>
+            )}
+            {editProductTab === 'details' && (
+              <div
+                data-testid="edit-product-details"
+                className="border border-neutral-200 bg-[#FAFAFA] p-4 space-y-4 text-xs"
+              >
+                <div>
+                  <div className="font-semibold uppercase tracking-wider text-[#142B4E]">
+                    Product identity
+                  </div>
+                  <p className="text-[11px] text-neutral-500 mt-0.5 max-w-2xl">
+                    SKU is the catalog code. URL slug is the storefront path{' '}
+                    <span className="font-mono-tabular">/product/&#123;slug&#125;</span>. Title below
+                    is English; other languages are under Regions &amp; SEO.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                      SKU *
+                    </span>
+                    <input
+                      disabled={!hasPermission(authUser, 'manage_products')}
+                      value={editingProduct.sku}
+                      onChange={(e) =>
+                        setEditingProduct((prev) =>
+                          prev ? { ...prev, sku: e.target.value } : prev
+                        )
+                      }
+                      className="w-full px-2.5 py-2 border border-neutral-300 bg-white font-mono-tabular disabled:bg-neutral-100"
+                      placeholder="e.g. F94"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                      URL slug *
+                    </span>
+                    <input
+                      disabled={!hasPermission(authUser, 'manage_products')}
+                      value={editingProduct.slug}
+                      onChange={(e) =>
+                        setEditingProduct((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                slug: e.target.value
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, '-')
+                                  .replace(/^-+|-+$/g, ''),
+                              }
+                            : prev
+                        )
+                      }
+                      className="w-full px-2.5 py-2 border border-neutral-300 bg-white font-mono-tabular disabled:bg-neutral-100"
+                      placeholder="e.g. f94-blue-linen-shirt"
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                      Title (EN) *
+                    </span>
+                    {hasPermission(authUser, 'manage_products') && (
+                      <button
+                        type="button"
+                        disabled={Boolean(copyAiBusyKey)}
+                        onClick={() => void handleGenerateProductCopy('en', 'title')}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {copyAiBusyKey === 'en:title' ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        {copyAiBusyKey === 'en:title' ? 'Generating…' : 'AI'}
+                      </button>
+                    )}
+                  </span>
+                  <input
+                    disabled={!hasPermission(authUser, 'manage_products')}
+                    value={editingProduct.localizations?.en?.title || editingProduct.title || ''}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setEditingProduct((prev) => {
+                        if (!prev?.localizations?.en) {
+                          return prev ? { ...prev, title: value } : prev;
+                        }
+                        return {
+                          ...prev,
+                          title: value,
+                          localizations: {
+                            ...prev.localizations,
+                            en: { ...prev.localizations.en, title: value },
+                          },
+                        };
+                      });
+                    }}
+                    className="w-full px-2.5 py-2 border border-neutral-300 bg-white disabled:bg-neutral-100"
+                    placeholder="Storefront title"
+                  />
+                </label>
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <div className="font-semibold uppercase tracking-wider text-[#142B4E]">
+                      Storefront description
+                    </div>
+                    <p className="text-[11px] text-neutral-500 mt-0.5 max-w-2xl">
+                      Shown to customers on the product page. Write one region first, then use AI on
+                      another region to adapt that first description.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(['en', 'no', 'it', 'vn'] as const).map((rc) => {
+                      const loc = editingProduct.localizations?.[rc];
+                      if (!loc) return null;
+                      const busy = copyAiBusyKey === `${rc}:description`;
+                      return (
+                        <label key={rc} className="block space-y-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                              Description ({rc.toUpperCase()})
+                            </span>
+                            {hasPermission(authUser, 'manage_products') && (
+                              <button
+                                type="button"
+                                disabled={Boolean(copyAiBusyKey)}
+                                onClick={() => void handleGenerateProductCopy(rc, 'description')}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {busy ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" />
+                                )}
+                                {busy ? 'Generating…' : 'AI'}
+                              </button>
+                            )}
+                          </span>
+                          <textarea
+                            rows={5}
+                            disabled={!hasPermission(authUser, 'manage_products')}
+                            value={loc.description || ''}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setEditingProduct((prev) => {
+                                if (!prev?.localizations?.[rc]) return prev;
+                                return {
+                                  ...prev,
+                                  description: rc === 'en' ? value : prev.description,
+                                  localizations: {
+                                    ...prev.localizations,
+                                    [rc]: { ...prev.localizations[rc], description: value },
+                                  },
+                                };
+                              });
+                            }}
+                            className="w-full px-2.5 py-2 border border-neutral-300 bg-white disabled:bg-neutral-100"
+                            placeholder={`Customer-facing description (${rc.toUpperCase()})`}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                    Fabric / article note
+                  </span>
+                  <input
+                    disabled={!hasPermission(authUser, 'manage_products')}
+                    value={editingProduct.fabric_spec || ''}
+                    onChange={(e) =>
+                      setEditingProduct((prev) =>
+                        prev ? { ...prev, fabric_spec: e.target.value } : prev
+                      )
+                    }
+                    className="w-full px-2.5 py-2 border border-neutral-300 bg-white disabled:bg-neutral-100"
+                    placeholder="#F94 · 100% linen"
+                  />
+                </label>
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!hasPermission(authUser, 'manage_products')}
+                      checked={Boolean(editingProduct.active)}
+                      onChange={(e) =>
+                        setEditingProduct((prev) =>
+                          prev ? { ...prev, active: e.target.checked } : prev
+                        )
+                      }
+                      className="accent-[#142B4E]"
+                    />
+                    <span>Published</span>
+                  </label>
+                  {(
+                    [
+                      ['is_featured', 'Featured'],
+                      ['is_b2b_eligible', 'B2B eligible'],
+                      ['is_outlet', 'Outlet'],
+                      ['preorder_allowed', 'Preorder'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={!hasPermission(authUser, 'manage_products')}
+                        checked={Boolean(editingProduct[key])}
+                        onChange={(e) =>
+                          setEditingProduct((prev) =>
+                            prev ? { ...prev, [key]: e.target.checked } : prev
+                          )
+                        }
+                        className="accent-[#142B4E]"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Unpublished shirts stay in admin and are hidden from the shop, search, and sitemap.
+                </p>
+              </div>
+            )}
             {editProductTab === 'gallery' && (
             <div
               data-testid="edit-product-gallery-editor"
@@ -4766,6 +5303,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     fixed slots to swap. Fabric files always pin to slot 5; video to slot 6.
                   </p>
                 </div>
+                {hasPermission(authUser, 'manage_products') && (
+                  <button
+                    type="button"
+                    data-testid="admin-gallery-optimize-all"
+                    disabled={imageOptimizeBusy || editGallerySlots.every((u) => !u || !imageStatusByUrl[u]?.needsOptimize)}
+                    onClick={() =>
+                      void handleOptimizeImages({
+                        urls: editGallerySlots.filter((u) => u && imageStatusByUrl[u]?.needsOptimize),
+                      })
+                    }
+                    className="px-2.5 py-1.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider cursor-pointer inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <Minimize2 className="w-3 h-3" />
+                    {imageOptimizeBusy && !galleryOptimizeBusyUrl ? 'Optimizing…' : 'Compress gallery'}
+                  </button>
+                )}
               </div>
 
               {(() => {
@@ -4938,6 +5491,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     {isListing ? 'Listing' : 'Use as listing'}
                                   </button>
                                 )}
+                                {slotUrl &&
+                                  slot.kind !== 'video' &&
+                                  imageStatusByUrl[slotUrl]?.needsOptimize &&
+                                  hasPermission(authUser, 'manage_products') && (
+                                    <button
+                                      type="button"
+                                      data-testid={`gallery-optimize-slot-${idx}`}
+                                      disabled={imageOptimizeBusy}
+                                      onClick={() =>
+                                        void handleOptimizeImages({
+                                          urls: [slotUrl],
+                                          busyUrl: slotUrl,
+                                        })
+                                      }
+                                      className="px-2 py-1 border border-[#142B4E] text-[#142B4E] text-[9px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-40"
+                                    >
+                                      {galleryOptimizeBusyUrl === slotUrl ? 'Optimizing…' : 'Optimize'}
+                                    </button>
+                                  )}
                               </div>
                               <label className="flex items-center gap-1.5 cursor-pointer">
                                 <input
@@ -5487,25 +6059,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="font-semibold uppercase text-[#142B4E]">
                       Region: {rc.toUpperCase()} ({loc.warehouse_location})
                     </div>
-                    <input
-                      disabled={!hasPermission(authUser, 'manage_products')}
-                      value={loc.title}
-                      onChange={(e) =>
-                        setEditingProduct((prev) =>
-                          prev && prev.localizations
-                            ? {
-                                ...prev,
-                                localizations: {
-                                  ...prev.localizations,
-                                  [rc]: { ...loc, title: e.target.value },
-                                },
-                              }
-                            : prev
-                        )
-                      }
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
-                      placeholder="Localized Title"
-                    />
+                    <label className="block space-y-0.5">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] uppercase tracking-wider text-neutral-500">
+                          Title ({rc.toUpperCase()})
+                        </span>
+                        {hasPermission(authUser, 'manage_products') && (
+                          <button
+                            type="button"
+                            disabled={Boolean(copyAiBusyKey)}
+                            onClick={() => void handleGenerateProductCopy(rc, 'title')}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {copyAiBusyKey === `${rc}:title` ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3 h-3" />
+                            )}
+                            {copyAiBusyKey === `${rc}:title` ? 'Generating…' : 'AI'}
+                          </button>
+                        )}
+                      </span>
+                      <input
+                        disabled={!hasPermission(authUser, 'manage_products')}
+                        value={loc.title}
+                        onChange={(e) =>
+                          setEditingProduct((prev) =>
+                            prev && prev.localizations
+                              ? {
+                                  ...prev,
+                                  title: rc === 'en' ? e.target.value : prev.title,
+                                  localizations: {
+                                    ...prev.localizations,
+                                    [rc]: { ...loc, title: e.target.value },
+                                  },
+                                }
+                              : prev
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
+                        placeholder="Localized title"
+                      />
+                    </label>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[10px] text-neutral-500">Regional Price</label>
@@ -5562,22 +6157,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {hasPermission(authUser, 'manage_products') && (
                           <button
                             type="button"
-                            disabled={seoAiBusyRegion === rc}
-                            onClick={() => void handleGenerateProductSeo(rc)}
+                            disabled={Boolean(copyAiBusyKey)}
+                            onClick={() => void handleGenerateProductCopy(rc, 'seo')}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
                           >
-                            {seoAiBusyRegion === rc ? (
+                            {copyAiBusyKey === `${rc}:seo` ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
                               <Sparkles className="w-3 h-3" />
                             )}
-                            {seoAiBusyRegion === rc ? 'Generating…' : 'AI generate SEO'}
+                            {copyAiBusyKey === `${rc}:seo` ? 'Generating…' : 'AI generate SEO'}
                           </button>
                         )}
                       </div>
+                      <p className="text-[10px] text-neutral-500">
+                        These fields go into the browser title and search tags. They are not shown as
+                        the product description on the page.
+                      </p>
                       <label className="block space-y-0.5">
-                        <span className="text-[9px] uppercase tracking-wider text-neutral-500">
-                          Meta title
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[9px] uppercase tracking-wider text-neutral-500">
+                            Meta title
+                          </span>
+                          {hasPermission(authUser, 'manage_products') && (
+                            <button
+                              type="button"
+                              disabled={Boolean(copyAiBusyKey)}
+                              onClick={() => void handleGenerateProductCopy(rc, 'seo_title')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {copyAiBusyKey === `${rc}:seo_title` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-3 h-3" />
+                              )}
+                              {copyAiBusyKey === `${rc}:seo_title` ? 'Generating…' : 'AI'}
+                            </button>
+                          )}
                         </span>
                         <input
                           disabled={!hasPermission(authUser, 'manage_products')}
@@ -5600,8 +6216,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         />
                       </label>
                       <label className="block space-y-0.5">
-                        <span className="text-[9px] uppercase tracking-wider text-neutral-500">
-                          Meta description
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[9px] uppercase tracking-wider text-neutral-500">
+                            Meta description
+                          </span>
+                          {hasPermission(authUser, 'manage_products') && (
+                            <button
+                              type="button"
+                              disabled={Boolean(copyAiBusyKey)}
+                              onClick={() => void handleGenerateProductCopy(rc, 'seo_description')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {copyAiBusyKey === `${rc}:seo_description` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-3 h-3" />
+                              )}
+                              {copyAiBusyKey === `${rc}:seo_description` ? 'Generating…' : 'AI'}
+                            </button>
+                          )}
                         </span>
                         <textarea
                           rows={3}
@@ -5625,8 +6258,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         />
                       </label>
                       <label className="block space-y-0.5">
-                        <span className="text-[9px] uppercase tracking-wider text-neutral-500">
-                          Keywords
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[9px] uppercase tracking-wider text-neutral-500">
+                            Keywords
+                          </span>
+                          {hasPermission(authUser, 'manage_products') && (
+                            <button
+                              type="button"
+                              disabled={Boolean(copyAiBusyKey)}
+                              onClick={() => void handleGenerateProductCopy(rc, 'seo_keywords')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-[10px] uppercase tracking-wider font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {copyAiBusyKey === `${rc}:seo_keywords` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-3 h-3" />
+                              )}
+                              {copyAiBusyKey === `${rc}:seo_keywords` ? 'Generating…' : 'AI'}
+                            </button>
+                          )}
                         </span>
                         <input
                           disabled={!hasPermission(authUser, 'manage_products')}
@@ -5763,10 +6413,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleSaveProductEdit}
-                className="px-5 py-2 bg-[#142B4E] text-white text-xs uppercase tracking-wider font-medium cursor-pointer"
+                disabled={editProductSaving}
+                onClick={() => void handleSaveProductEdit()}
+                className="px-5 py-2 bg-[#142B4E] text-white text-xs uppercase tracking-wider font-medium cursor-pointer disabled:opacity-60"
               >
-                Save Changes
+                {editProductSaving ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </div>

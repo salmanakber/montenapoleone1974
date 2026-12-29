@@ -1,0 +1,28 @@
+---
+description: Deploy safety — never wipe uploads/DB (Dec 2026 incident)
+alwaysApply: true
+---
+
+# Deploy / media / database safety (montenapoleone)
+
+**Incident (2026-12-08 → 2026-12-09):** After image-compress + deploy, stage lost product/hero images and looked like a demo. Cause was agent deploy using `rsync -az --delete` on `/var/www/montenapoleone/uploads` from an incomplete local mirror (uploads are gitignored / not fully on laptop). Server-only files (heroes, collars, banners, many `woo-*`) were deleted. SQLite also corrupted during overlapping deploy/DB ops. Recovery: restore `data/montenapoleone.db` from a known-good backup (`bak-launch-*`), recover uploads from WordPress `/var/www/wordpress/wp-content/uploads` + git, remap PNG→JPG after compress.
+
+## Hard rules
+
+1. **Never** `rsync --delete` (or `rm -rf`) on server `uploads/`, `public/media/`, or `data/*.db` unless the user explicitly orders a wipe **and** a verified full backup exists on the server first.
+2. Sync uploads **additive only**: `rsync -az` **without** `--delete`. Prefer scp/rsync of specific new files.
+3. Assume local `uploads/` is incomplete. Server is source of truth for media uploaded in admin.
+4. Before any server DB touch: copy `data/montenapoleone.db` → `data/montenapoleone.db.bak-YYYYMMDD-HHMMSS`, stop or avoid writers if replacing the file, then `pragma integrity_check` must be `ok`.
+5. Never deploy a local SQLite file over production/stage unless the user explicitly asks and the local file is newer **and** integrity-checked.
+6. After media compress (PNG→JPG): update DB URLs; do not delete originals until URLs are verified live (HTTP 200).
+7. After deploy: verify `/api/storefront/bootstrap` returns JSON with products, spot-check hero + product image URLs return 200, confirm PM2 `montenapoleone-stage` online — before telling the user deploy is done.
+
+## Safe upload sync example
+
+```bash
+# OK — add/update only
+rsync -az ./uploads/ root@SERVER:/var/www/montenapoleone/uploads/
+
+# FORBIDDEN unless user explicitly approves a wipe + backup exists
+# rsync -az --delete ./uploads/ root@SERVER:/var/www/montenapoleone/uploads/
+```

@@ -112,6 +112,13 @@ import {
   buildSitemapXml,
   parseStorefrontUrl,
 } from './src/utils/seo.ts';
+import { applySeoMetadataToHtml, escapeHtmlAttr } from './src/utils/seoHtml.ts';
+import {
+  backupDatabaseForOptimize,
+  collectProductImageUrls,
+  getImageOptimizeStatus,
+  optimizeImageUrl,
+} from './server/imageOptimize.ts';
 import {
   evaluateStorefrontAgentTurn,
   type AgentCatalogProduct,
@@ -1204,15 +1211,15 @@ app.get('/api/storefront/bootstrap', (req, res) => {
       active: Boolean(p.active),
       title: String(p.title),
       subtitle: String(p.subtitle),
-      description: String(p.description || '').slice(0, 180),
+      description: String(p.description || ''),
       price: Number(p.price),
       compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
       stock_qty: Number(p.stock_qty),
       warehouse_location: String(p.warehouse_location),
       delivery_note: String(p.delivery_note),
-      seo_title: '',
-      seo_description: '',
-      seo_keywords: '',
+      seo_title: String(p.seo_title || ''),
+      seo_description: String(p.seo_description || ''),
+      seo_keywords: String(p.seo_keywords || ''),
       review_count: rStats?.reviewCount || 0,
       average_rating: rStats?.averageRating || 0,
       variants: [],
@@ -3178,7 +3185,7 @@ app.patch('/api/auth/profile', requireStaffOrOwner, (req: AuthedRequest, res) =>
 
 app.get(
   '/api/admin/overview',
-  requireAnyPermission('manage_orders', 'manage_pricing', 'manage_inventory', 'manage_products'),
+  requireAnyPermission('manage_orders', 'manage_pricing', 'manage_inventory'),
   (_req, res) => {
   const regionStats = db
     .prepare(
@@ -3680,12 +3687,39 @@ app.put(
         ? normalizeGalleryVisibility(b.gallery_slot_visible)
         : parseGallerySlotVisible(existing.gallery_slot_visible_json);
 
+      const nextSku = String(b.sku ?? existing.sku).trim();
+      const nextSlugRaw = String(b.slug ?? existing.slug).trim().toLowerCase();
+      const nextSlug = nextSlugRaw
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 160);
+      if (!nextSku) {
+        throw new Error('SKU is required.');
+      }
+      if (!nextSlug) {
+        throw new Error('URL slug is required.');
+      }
+      const skuClash = db
+        .prepare('SELECT id FROM products WHERE LOWER(sku) = LOWER(?) AND id != ?')
+        .get(nextSku, productId) as { id: number } | undefined;
+      if (skuClash) {
+        throw new Error(`SKU "${nextSku}" is already used by another product.`);
+      }
+      const slugClash = db
+        .prepare('SELECT id FROM products WHERE LOWER(slug) = LOWER(?) AND id != ?')
+        .get(nextSlug, productId) as { id: number } | undefined;
+      if (slugClash) {
+        throw new Error(`URL slug "${nextSlug}" is already used by another product.`);
+      }
+
       db.prepare(
-        `UPDATE products SET category_slug = ?, category_slugs_json = ?, fabric_spec = ?, is_featured = ?, is_b2b_eligible = ?,
-         is_outlet = ?, preorder_allowed = ?, primary_image = ?, secondary_image = ?, gallery_json = ?,
+        `UPDATE products SET sku = ?, slug = ?, category_slug = ?, category_slugs_json = ?, fabric_spec = ?, is_featured = ?, is_b2b_eligible = ?,
+         is_outlet = ?, preorder_allowed = ?, active = ?, primary_image = ?, secondary_image = ?, gallery_json = ?,
          gallery_slot_visible_json = ?, sizes_json = ?
          WHERE id = ?`
       ).run(
+        nextSku,
+        nextSlug,
         nextPrimaryCat,
         JSON.stringify(nextCatSlugs),
         String(b.fabric_spec || existing.fabric_spec),
@@ -3693,6 +3727,7 @@ app.put(
         b.is_b2b_eligible !== undefined ? (b.is_b2b_eligible ? 1 : 0) : Number(existing.is_b2b_eligible),
         b.is_outlet !== undefined ? (b.is_outlet ? 1 : 0) : Number(existing.is_outlet),
         b.preorder_allowed !== undefined ? (b.preorder_allowed ? 1 : 0) : Number(existing.preorder_allowed),
+        b.active !== undefined ? (b.active ? 1 : 0) : Number(existing.active),
         nextPrimary,
         nextSecondary,
         JSON.stringify(nextGallery),
@@ -3795,131 +3830,424 @@ app.put(
     }
   });
 
-  tx();
+  try {
+    tx();
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to update product' });
+    return;
+  }
   logAudit(user, 'PRODUCT_UPDATED', String(existing.sku), 'Updated regional localization, variations, SEO metadata, pricing & stock');
   res.json({ ok: true });
 });
 
-/** AI SEO generator for a product localization (uses Gemini/OpenAI keys from AI settings). */
-app.post('/api/admin/products/generate-seo', requirePermission('manage_products'), async (req: AuthedRequest, res) => {
-  const b = req.body || {};
-  const regionCode = parseRegion(b.region || 'en');
-  const title = String(b.title || '').trim();
-  const subtitle = String(b.subtitle || '').trim();
-  const description = String(b.description || '').trim().slice(0, 1200);
-  const fabric = String(b.fabric_spec || '').trim();
-  const category = String(b.category_slug || '').trim();
-  const sku = String(b.sku || '').trim();
-  if (!title) {
-    res.status(400).json({ error: 'Product title is required to generate SEO.' });
-    return;
+/** Quick publish / unpublish without a full product save. */
+app.patch(
+  '/api/admin/products/:id',
+  requirePermission('manage_products'),
+  (req: AuthedRequest, res) => {
+    const productId = Number(req.params.id);
+    const user = req.authUser!;
+    const existing = db.prepare('SELECT id, sku, active FROM products WHERE id = ?').get(productId) as
+      | { id: number; sku: string; active: number }
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    if (req.body?.active === undefined) {
+      res.status(400).json({ error: 'Provide active: true or false.' });
+      return;
+    }
+    const nextActive = req.body.active ? 1 : 0;
+    db.prepare('UPDATE products SET active = ? WHERE id = ?').run(nextActive, productId);
+    logAudit(
+      user,
+      nextActive ? 'PRODUCT_PUBLISHED' : 'PRODUCT_UNPUBLISHED',
+      String(existing.sku),
+      nextActive ? 'Published product to storefront' : 'Unpublished product from storefront'
+    );
+    res.json({ ok: true, id: productId, active: Boolean(nextActive) });
   }
+);
 
+type ProductCopyField = 'title' | 'description' | 'seo_title' | 'seo_description' | 'seo_keywords' | 'seo';
+
+function regionLanguageName(regionCode: RegionCode): string {
+  if (regionCode === 'no') return 'Norwegian';
+  if (regionCode === 'it') return 'Italian';
+  if (regionCode === 'vn') return 'Vietnamese';
+  return 'English';
+}
+
+function parseAiJsonObject(rawText: string): Record<string, unknown> {
+  try {
+    return JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    const m = rawText.match(/\{[\s\S]*\}/);
+    return m ? (JSON.parse(m[0]) as Record<string, unknown>) : {};
+  }
+}
+
+function pickLocalizationSource(
+  localizations: Record<string, Record<string, unknown>> | undefined,
+  target: RegionCode,
+  field: string
+): { region: RegionCode; text: string } | null {
+  if (!localizations) return null;
+  const order: RegionCode[] = ['en', 'no', 'it', 'vn'];
+  for (const rc of order) {
+    if (rc === target) continue;
+    const text = String(localizations[rc]?.[field] || '').trim();
+    if (text) return { region: rc, text };
+  }
+  return null;
+}
+
+async function generateAdminAiJson(
+  prompt: string,
+  system: string
+): Promise<{ ok: true; parsed: Record<string, unknown> } | { ok: false; status: number; error: string }> {
   const aiSettings = getAiSettingsInternal();
   const openaiKey = (aiSettings.openaiApiKey || getResolvedSecret('OPENAI_API_KEY') || '').trim();
   const geminiKey = (aiSettings.geminiApiKey || getResolvedSecret('GEMINI_API_KEY') || '').trim();
   const useOpenai = aiSettings.activeProvider === 'openai';
   if ((useOpenai && !openaiKey) || (!useOpenai && !geminiKey)) {
-    res.status(400).json({
-      error: 'Add a Gemini or OpenAI API key under Admin → AI settings before generating SEO.',
+    return {
+      ok: false,
+      status: 400,
+      error: 'Add a Gemini or OpenAI API key under Admin → AI settings before generating copy.',
+    };
+  }
+
+  let rawText = '';
+  if (useOpenai) {
+    const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${openaiKey}`,
+      },
+      body: JSON.stringify({
+        model: aiSettings.openaiModel || 'gpt-4o-mini',
+        temperature: 0.4,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: prompt },
+        ],
+      }),
     });
+    const openaiData = (await openaiRes.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string };
+    };
+    if (!openaiRes.ok) {
+      return {
+        ok: false,
+        status: 400,
+        error: openaiData.error?.message || `OpenAI API returned HTTP ${openaiRes.status}`,
+      };
+    }
+    rawText = openaiData.choices?.[0]?.message?.content || '{}';
+  } else {
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    const response = await ai.models.generateContent({
+      model: aiSettings.geminiModel || 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.4,
+      },
+    });
+    rawText = String(response.text || '{}');
+  }
+
+  try {
+    return { ok: true, parsed: parseAiJsonObject(rawText) };
+  } catch {
+    return { ok: false, status: 502, error: 'AI returned invalid JSON. Try again.' };
+  }
+}
+
+/** AI copy/SEO generator. Uses the first filled region as the source when translating. */
+app.post('/api/admin/products/generate-seo', requirePermission('manage_products'), async (req: AuthedRequest, res) => {
+  const b = req.body || {};
+  const regionCode = parseRegion(b.region || 'en');
+  const fieldRaw = String(b.field || 'seo').trim() as ProductCopyField;
+  const field: ProductCopyField = (
+    ['title', 'description', 'seo_title', 'seo_description', 'seo_keywords', 'seo'] as const
+  ).includes(fieldRaw)
+    ? fieldRaw
+    : 'seo';
+  const title = String(b.title || '').trim();
+  const subtitle = String(b.subtitle || '').trim();
+  const description = String(b.description || '').trim().slice(0, 4000);
+  const fabric = String(b.fabric_spec || '').trim();
+  const category = String(b.category_slug || '').trim();
+  const sku = String(b.sku || '').trim();
+  const localizations = (b.localizations || {}) as Record<string, Record<string, unknown>>;
+  if (!title && field !== 'title') {
+    res.status(400).json({ error: 'Product title is required to generate copy.' });
     return;
   }
 
-  const languageName =
-    regionCode === 'no'
-      ? 'Norwegian'
-      : regionCode === 'it'
-        ? 'Italian'
-        : regionCode === 'vn'
-          ? 'Vietnamese'
-          : 'English';
+  const languageName = regionLanguageName(regionCode);
+  const sourceField = field === 'seo' ? 'seo_description' : field;
+  const source =
+    pickLocalizationSource(localizations, regionCode, sourceField) ||
+    (field === 'seo' ? pickLocalizationSource(localizations, regionCode, 'seo_title') : null) ||
+    (field !== 'description' ? pickLocalizationSource(localizations, regionCode, 'description') : null) ||
+    (field !== 'title' ? pickLocalizationSource(localizations, regionCode, 'title') : null);
 
-  const prompt = `You write SEO for MONTE NAPOLEONE 1974, an Italian luxury shirt atelier (Treviso 1974, Oslo showroom).
-Write in ${languageName} for region ${regionCode}.
-Product SKU: ${sku || 'n/a'}
-Title: ${title}
-Subtitle: ${subtitle || 'n/a'}
-Fabric: ${fabric || 'n/a'}
-Category: ${category || 'n/a'}
-Description: ${description || 'n/a'}
+  const sourceSeoTitle = pickLocalizationSource(localizations, regionCode, 'seo_title');
+  const sourceSeoDesc = pickLocalizationSource(localizations, regionCode, 'seo_description');
+  const sourceSeoKeywords = pickLocalizationSource(localizations, regionCode, 'seo_keywords');
 
-Return ONLY valid JSON with:
+  const fieldGuide =
+    field === 'title'
+      ? 'Return JSON { "text": "localized product title" }. Keep SKU/fabric codes. Elegant, concise.'
+      : field === 'description'
+        ? 'Return JSON { "text": "customer-facing product description, 2–5 sentences" }. Keep facts, fabric, fit, and atelier tone.'
+        : field === 'seo_title'
+          ? 'Return JSON { "text": "SEO title, max ~60 characters, brand-aware" }.'
+          : field === 'seo_description'
+            ? 'Return JSON { "text": "meta description, 120–160 characters, elegant and factual" }.'
+            : field === 'seo_keywords'
+              ? 'Return JSON { "text": "6–10 comma-separated keywords" }.'
+              : `Return JSON with:
 - "seo_title": max ~60 characters, brand-aware, no clickbait
 - "seo_description": 120–160 characters, elegant and factual
 - "seo_keywords": 6–10 comma-separated keywords relevant to this shirt`;
 
+  const prompt = `You write product copy for MONTE NAPOLEONE 1974, an Italian luxury shirt atelier (Treviso 1974, Oslo showroom).
+Write in ${languageName} for region ${regionCode}.
+Product SKU: ${sku || 'n/a'}
+Current title: ${title || 'n/a'}
+Subtitle: ${subtitle || 'n/a'}
+Fabric: ${fabric || 'n/a'}
+Category: ${category || 'n/a'}
+Current description: ${description || 'n/a'}
+${
+  source
+    ? `A ${regionLanguageName(source.region)} source already exists for this product. Understand it fully and adapt it into ${languageName}. Do not invent a different product.
+Source region: ${source.region}
+Source text:
+${source.text.slice(0, 4000)}`
+    : 'No other region has this field yet. Write original copy from the product facts above.'
+}
+${
+  field === 'seo'
+    ? `Existing SEO sources from other regions (translate/adapt when present):
+SEO title: ${sourceSeoTitle ? `${sourceSeoTitle.region}: ${sourceSeoTitle.text}` : 'n/a'}
+SEO description: ${sourceSeoDesc ? `${sourceSeoDesc.region}: ${sourceSeoDesc.text}` : 'n/a'}
+SEO keywords: ${sourceSeoKeywords ? `${sourceSeoKeywords.region}: ${sourceSeoKeywords.text}` : 'n/a'}`
+    : ''
+}
+
+${fieldGuide}`;
+
   try {
-    let rawText = '';
-    if (useOpenai) {
-      const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: aiSettings.openaiModel || 'gpt-4o-mini',
-          temperature: 0.4,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: 'You return only valid JSON for product SEO fields.' },
-            { role: 'user', content: prompt },
-          ],
-        }),
-      });
-      const openaiData = (await openaiRes.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-        error?: { message?: string };
-      };
-      if (!openaiRes.ok) {
-        res.status(400).json({
-          error: openaiData.error?.message || `OpenAI API returned HTTP ${openaiRes.status}`,
-        });
+    const aiResult = await generateAdminAiJson(prompt, 'You return only valid JSON for product copy fields.');
+    if (!aiResult.ok) {
+      res.status(aiResult.status).json({ error: aiResult.error });
+      return;
+    }
+    const parsed = aiResult.parsed;
+
+    if (field === 'seo') {
+      const seo_title = String(parsed.seo_title || parsed.text || '').trim().slice(0, 70);
+      const seo_description = String(parsed.seo_description || '').trim().slice(0, 320);
+      const seo_keywords = String(parsed.seo_keywords || '').trim().slice(0, 240);
+      if (!seo_title && !seo_description) {
+        res.status(502).json({ error: 'AI returned empty SEO fields. Try again.' });
         return;
       }
-      rawText = openaiData.choices?.[0]?.message?.content || '{}';
-    } else {
-      const ai = new GoogleGenAI({
-        apiKey: geminiKey,
-        apiVersion: 'v1beta',
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const response = await ai.models.generateContent({
-        model: aiSettings.geminiModel || 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          temperature: 0.4,
-        },
-      });
-      rawText = String(response.text || '{}');
-    }
-
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = JSON.parse(rawText) as Record<string, unknown>;
-    } catch {
-      const m = rawText.match(/\{[\s\S]*\}/);
-      parsed = m ? (JSON.parse(m[0]) as Record<string, unknown>) : {};
-    }
-
-    const seo_title = String(parsed.seo_title || '').trim().slice(0, 70);
-    const seo_description = String(parsed.seo_description || '').trim().slice(0, 180);
-    const seo_keywords = String(parsed.seo_keywords || '').trim().slice(0, 240);
-    if (!seo_title && !seo_description) {
-      res.status(502).json({ error: 'AI returned empty SEO fields. Try again.' });
+      logAudit(req.authUser!, 'PRODUCT_SEO_GENERATED', sku || title, `region=${regionCode}`);
+      res.json({ ok: true, field, seo_title, seo_description, seo_keywords, region: regionCode });
       return;
     }
 
-    logAudit(req.authUser!, 'PRODUCT_SEO_GENERATED', sku || title, `region=${regionCode}`);
-    res.json({ ok: true, seo_title, seo_description, seo_keywords, region: regionCode });
+    const text = String(parsed.text || parsed[field] || '').trim();
+    if (!text) {
+      res.status(502).json({ error: 'AI returned empty copy. Try again.' });
+      return;
+    }
+    const maxLen =
+      field === 'title' ? 180 : field === 'seo_title' ? 70 : field === 'seo_description' ? 320 : field === 'seo_keywords' ? 240 : 4000;
+    logAudit(req.authUser!, 'PRODUCT_COPY_GENERATED', sku || title, `region=${regionCode} field=${field}`);
+    res.json({ ok: true, field, text: text.slice(0, maxLen), region: regionCode, source_region: source?.region || null });
   } catch (err) {
     res.status(500).json({
-      error: err instanceof Error ? err.message : 'Failed to generate SEO',
+      error: err instanceof Error ? err.message : 'Failed to generate copy',
     });
   }
 });
+
+app.post(
+  '/api/admin/images/status',
+  requireAnyPermission('manage_products', 'manage_media'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const urls = Array.isArray(req.body?.urls)
+        ? req.body.urls.map((u: unknown) => String(u || '').trim()).filter(Boolean)
+        : [];
+      const productIds = Array.isArray(req.body?.productIds)
+        ? req.body.productIds.map((x: unknown) => Number(x)).filter((n: number) => Number.isFinite(n) && n > 0)
+        : [];
+
+      const urlSet = new Set<string>(urls);
+      const productsById: Record<
+        number,
+        { needsOptimize: boolean; unoptimizedCount: number; imageCount: number }
+      > = {};
+
+      if (productIds.length > 0) {
+        const placeholders = productIds.map(() => '?').join(',');
+        const rows = db
+          .prepare(
+            `SELECT id, primary_image, secondary_image, gallery_json FROM products WHERE id IN (${placeholders})`
+          )
+          .all(...productIds) as Array<{
+          id: number;
+          primary_image: string;
+          secondary_image: string;
+          gallery_json: string;
+        }>;
+        for (const row of rows) {
+          const productUrls = collectProductImageUrls(row);
+          for (const url of productUrls) urlSet.add(url);
+          productsById[row.id] = { needsOptimize: false, unoptimizedCount: 0, imageCount: productUrls.length };
+        }
+      }
+
+      const uniqueUrls = Array.from(urlSet).slice(0, 2000);
+      const statuses = [];
+      const statusByUrl = new Map<string, Awaited<ReturnType<typeof getImageOptimizeStatus>>>();
+      for (const url of uniqueUrls) {
+        const status = await getImageOptimizeStatus(url);
+        statuses.push(status);
+        statusByUrl.set(url, status);
+      }
+
+      if (productIds.length > 0) {
+        const placeholders = productIds.map(() => '?').join(',');
+        const rows = db
+          .prepare(
+            `SELECT id, primary_image, secondary_image, gallery_json FROM products WHERE id IN (${placeholders})`
+          )
+          .all(...productIds) as Array<{
+          id: number;
+          primary_image: string;
+          secondary_image: string;
+          gallery_json: string;
+        }>;
+        for (const row of rows) {
+          const productUrls = collectProductImageUrls(row);
+          const unoptimizedCount = productUrls.filter((url) => statusByUrl.get(url)?.needsOptimize).length;
+          productsById[row.id] = {
+            needsOptimize: unoptimizedCount > 0,
+            unoptimizedCount,
+            imageCount: productUrls.length,
+          };
+        }
+      }
+
+      res.json({ ok: true, images: statuses, products: productsById });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Could not inspect images.',
+      });
+    }
+  }
+);
+
+app.post(
+  '/api/admin/images/optimize',
+  requireAnyPermission('manage_products', 'manage_media'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const urls = Array.isArray(req.body?.urls)
+        ? req.body.urls.map((u: unknown) => String(u || '').trim()).filter(Boolean)
+        : [];
+      const productIds = Array.isArray(req.body?.productIds)
+        ? req.body.productIds.map((x: unknown) => Number(x)).filter((n: number) => Number.isFinite(n) && n > 0)
+        : [];
+
+      const urlSet = new Set<string>(urls);
+      if (productIds.length > 0) {
+        const placeholders = productIds.map(() => '?').join(',');
+        const rows = db
+          .prepare(
+            `SELECT id, primary_image, secondary_image, gallery_json FROM products WHERE id IN (${placeholders})`
+          )
+          .all(...productIds) as Array<{
+          id: number;
+          primary_image: string;
+          secondary_image: string;
+          gallery_json: string;
+        }>;
+        for (const row of rows) {
+          for (const url of collectProductImageUrls(row)) urlSet.add(url);
+        }
+      }
+
+      const uniqueUrls = Array.from(urlSet);
+      if (uniqueUrls.length === 0) {
+        res.status(400).json({ error: 'Select at least one image or product to optimize.' });
+        return;
+      }
+      if (uniqueUrls.length > 250) {
+        res.status(400).json({ error: 'Optimize up to 250 images at a time.' });
+        return;
+      }
+
+      await backupDatabaseForOptimize();
+
+      const results = [];
+      let optimizedCount = 0;
+      let skippedCount = 0;
+      let savedBytes = 0;
+      const replacements: Record<string, string> = {};
+
+      for (const url of uniqueUrls) {
+        const result = await optimizeImageUrl(url);
+        results.push(result);
+        if (result.skipped) skippedCount += 1;
+        else {
+          optimizedCount += 1;
+          savedBytes += result.savedBytes;
+          replacements[result.url] = result.optimizedUrl;
+        }
+      }
+
+      if (req.authUser) {
+        logAudit(
+          req.authUser,
+          'IMAGES_OPTIMIZED',
+          `${optimizedCount} image(s)`,
+          `skipped=${skippedCount} savedBytes=${savedBytes}`
+        );
+      }
+
+      res.json({
+        ok: true,
+        optimizedCount,
+        skippedCount,
+        savedBytes,
+        replacements,
+        results,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Image optimization failed.',
+      });
+    }
+  }
+);
 
 app.post('/api/admin/products/bulk-delete', requirePermission('manage_products'), (req: AuthedRequest, res) => {
   const productIds = Array.isArray(req.body?.productIds)
@@ -4397,14 +4725,163 @@ app.patch('/api/admin/media/:id', requirePermission('manage_media'), (req: Authe
   }
   const altText = String(req.body?.alt_text ?? existing.alt_text);
   const caption = String(req.body?.caption ?? existing.caption);
-  const folder = String(req.body?.folder ?? existing.folder);
+  const folderRaw = String(req.body?.folder ?? existing.folder);
+  const folder = ['products', 'editorial', 'hero', 'tailoring', 'uploads'].includes(folderRaw)
+    ? folderRaw
+    : String(existing.folder || 'uploads');
+  const nextOriginalName = String(
+    req.body?.original_name ?? req.body?.name ?? existing.original_name ?? ''
+  ).trim() || String(existing.original_name || existing.filename || 'file');
 
-  db.prepare('UPDATE media SET alt_text = ?, caption = ?, folder = ? WHERE id = ?').run(
-    altText,
-    caption,
-    folder,
-    id
-  );
+  const oldUrl = String(existing.url || '');
+  const oldFilename = String(existing.filename || path.basename(oldUrl));
+  const extMatch = oldFilename.match(/(\.[a-z0-9]{1,8})$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  const currentStem = oldFilename.replace(/(\.[a-z0-9]{1,8})$/i, '');
+
+  let nextFilename = oldFilename;
+  let nextUrl = oldUrl;
+  let renamedOnDisk = false;
+
+  const slugInput =
+    req.body?.slug !== undefined
+      ? String(req.body.slug)
+      : req.body?.filename_slug !== undefined
+        ? String(req.body.filename_slug)
+        : null;
+
+  if (slugInput !== null) {
+    const stem = slugInput
+      .trim()
+      .toLowerCase()
+      .replace(/\.[a-z0-9]{1,8}$/i, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 120);
+    if (!stem) {
+      res.status(400).json({ error: 'File slug cannot be empty.' });
+      return;
+    }
+    if (stem !== currentStem.toLowerCase()) {
+      let candidate = `${stem}${ext}`;
+      const urlDir = oldUrl.includes('/')
+        ? oldUrl.slice(0, oldUrl.lastIndexOf('/') + 1)
+        : '/uploads/';
+      // Avoid collisions with other media rows / files
+      let n = 2;
+      while (
+        db
+          .prepare('SELECT id FROM media WHERE (filename = ? OR url = ?) AND id != ?')
+          .get(candidate, `${urlDir}${candidate}`, id) ||
+        (() => {
+          if (oldUrl.startsWith('/uploads/')) {
+            return fs.existsSync(path.resolve(UPLOADS_DIR, candidate));
+          }
+          if (oldUrl.startsWith('/media/')) {
+            const abs = path.resolve(process.cwd(), 'public', urlDir.replace(/^\//, ''), candidate);
+            return fs.existsSync(abs);
+          }
+          return false;
+        })()
+      ) {
+        candidate = `${stem}-${n}${ext}`;
+        n += 1;
+        if (n > 50) {
+          res.status(400).json({ error: 'Could not find a free filename for that slug.' });
+          return;
+        }
+      }
+
+      const newUrl = `${urlDir}${candidate}`;
+      try {
+        if (oldUrl.startsWith('/uploads/')) {
+          const from = path.resolve(UPLOADS_DIR, oldFilename);
+          const to = path.resolve(UPLOADS_DIR, candidate);
+          if (!from.startsWith(UPLOADS_DIR + path.sep) || !to.startsWith(UPLOADS_DIR + path.sep)) {
+            res.status(400).json({ error: 'Invalid upload path.' });
+            return;
+          }
+          if (fs.existsSync(from)) {
+            fs.renameSync(from, to);
+            renamedOnDisk = true;
+          }
+        } else if (oldUrl.startsWith('/media/')) {
+          const from = path.resolve(process.cwd(), 'public', oldUrl.replace(/^\//, ''));
+          const to = path.resolve(process.cwd(), 'public', newUrl.replace(/^\//, ''));
+          const mediaRoot = path.resolve(process.cwd(), 'public', 'media') + path.sep;
+          if (!from.startsWith(mediaRoot) || !to.startsWith(mediaRoot)) {
+            res.status(400).json({ error: 'Invalid media path.' });
+            return;
+          }
+          if (fs.existsSync(from)) {
+            fs.renameSync(from, to);
+            renamedOnDisk = true;
+          }
+        }
+
+        nextFilename = candidate;
+        nextUrl = newUrl;
+
+        // Rewrite product / hero references that still point at the old URL
+        if (oldUrl && oldUrl !== newUrl) {
+          const products = db
+            .prepare('SELECT id, primary_image, secondary_image, gallery_json FROM products')
+            .all() as Array<{
+            id: number;
+            primary_image: string;
+            secondary_image: string;
+            gallery_json: string;
+          }>;
+          const updProd = db.prepare(
+            'UPDATE products SET primary_image = ?, secondary_image = ?, gallery_json = ? WHERE id = ?'
+          );
+          for (const p of products) {
+            let changed = false;
+            let primary = String(p.primary_image || '');
+            let secondary = String(p.secondary_image || '');
+            if (primary === oldUrl) {
+              primary = newUrl;
+              changed = true;
+            }
+            if (secondary === oldUrl) {
+              secondary = newUrl;
+              changed = true;
+            }
+            let galleryRaw = String(p.gallery_json || '[]');
+            if (galleryRaw.includes(oldUrl)) {
+              galleryRaw = galleryRaw.split(oldUrl).join(newUrl);
+              changed = true;
+            }
+            if (changed) updProd.run(primary, secondary, galleryRaw, p.id);
+          }
+
+          try {
+            db.prepare('UPDATE hero_slides SET image_url = ? WHERE image_url = ?').run(newUrl, oldUrl);
+          } catch {
+            /* hero table may not exist on older DBs */
+          }
+        }
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Failed to rename media file.',
+        });
+        return;
+      }
+    }
+  }
+
+  db.prepare(
+    `UPDATE media SET original_name = ?, filename = ?, url = ?, alt_text = ?, caption = ?, folder = ? WHERE id = ?`
+  ).run(nextOriginalName, nextFilename, nextUrl, altText, caption, folder, id);
+
+  if (req.authUser) {
+    logAudit(
+      req.authUser,
+      'MEDIA_UPDATED',
+      nextOriginalName,
+      renamedOnDisk ? `Renamed ${oldFilename} → ${nextFilename}` : `Updated media #${id}`
+    );
+  }
   res.json({ media: db.prepare('SELECT * FROM media WHERE id = ?').get(id) });
 });
 
@@ -4892,29 +5369,219 @@ app.get('/api/admin/export/:resource', requireStaffOrOwner, (req: AuthedRequest,
       res.status(403).json({ error: 'Insufficient permissions' });
       return;
     }
-    const rows = db
+    // One row per product (all regions as columns). Does not drop catalog duplicates —
+    // fabric_code + same_fabric_style_count make shared styles (#L1, #B2, …) obvious.
+    const productRows = db
       .prepare(
-        `SELECT p.sku, p.category_slug, pl.region_code, pl.title, pl.price, pl.compare_at_price, pl.stock_qty, pl.warehouse_location
+        `SELECT p.id, p.sku, p.slug, p.category_slug, p.fabric_spec, p.active, p.primary_image,
+                p.is_featured, p.is_b2b_eligible, p.is_outlet, p.preorder_allowed
          FROM products p
-         JOIN product_localizations pl ON pl.product_id = p.id
-         ORDER BY p.id ASC, pl.region_code ASC`
+         ORDER BY p.id ASC`
       )
-      .all() as Array<Record<string, unknown>>;
+      .all() as Array<{
+      id: number;
+      sku: string;
+      slug: string;
+      category_slug: string;
+      fabric_spec: string;
+      active: number;
+      primary_image: string;
+      is_featured: number;
+      is_b2b_eligible: number;
+      is_outlet: number;
+      preorder_allowed: number;
+    }>;
+    const locRows = db
+      .prepare(
+        `SELECT product_id, region_code, title, price, compare_at_price, stock_qty, warehouse_location
+         FROM product_localizations`
+      )
+      .all() as Array<{
+      product_id: number;
+      region_code: string;
+      title: string;
+      price: number;
+      compare_at_price: number | null;
+      stock_qty: number;
+      warehouse_location: string;
+    }>;
+    const locsByProduct = new Map<number, Map<string, (typeof locRows)[number]>>();
+    for (const loc of locRows) {
+      if (!locsByProduct.has(loc.product_id)) locsByProduct.set(loc.product_id, new Map());
+      locsByProduct.get(loc.product_id)!.set(loc.region_code, loc);
+    }
+
+    const extractFabricCode = (title: string, sku: string, slug: string): string => {
+      const text = `${title} ${sku} ${slug}`;
+      const matches = [...text.matchAll(/#([BbLlFf])(\d{1,3})\b/g)].map(
+        (m) => `#${m[1].toUpperCase()}${m[2]}`
+      );
+      // Prefer the last title-like code (usually the style mark in the name)
+      return matches[matches.length - 1] || '';
+    };
+
+    type ExportRow = {
+      product_id: number;
+      sku: string;
+      slug: string;
+      fabric_code: string;
+      title_en: string;
+      title_no: string;
+      title_it: string;
+      title_vn: string;
+      category_slug: string;
+      fabric_spec: string;
+      active: number;
+      primary_image: string;
+      is_featured: number;
+      is_b2b_eligible: number;
+      is_outlet: number;
+      preorder_allowed: number;
+      price_en: string | number;
+      price_no: string | number;
+      price_it: string | number;
+      price_vn: string | number;
+      compare_at_en: string | number;
+      compare_at_no: string | number;
+      compare_at_it: string | number;
+      compare_at_vn: string | number;
+      stock_en: string | number;
+      stock_no: string | number;
+      stock_it: string | number;
+      stock_vn: string | number;
+      warehouse_en: string;
+      warehouse_no: string;
+      warehouse_it: string;
+      warehouse_vn: string;
+      storefront_path: string;
+    };
+
+    const built: ExportRow[] = productRows.map((p) => {
+      const locs = locsByProduct.get(p.id) || new Map();
+      const en = locs.get('en');
+      const no = locs.get('no');
+      const it = locs.get('it');
+      const vn = locs.get('vn');
+      const titleEn = String(en?.title || '');
+      const fabricCode = extractFabricCode(titleEn || String(no?.title || ''), p.sku, p.slug);
+      return {
+        product_id: p.id,
+        sku: p.sku,
+        slug: p.slug,
+        fabric_code: fabricCode,
+        title_en: titleEn,
+        title_no: String(no?.title || ''),
+        title_it: String(it?.title || ''),
+        title_vn: String(vn?.title || ''),
+        category_slug: p.category_slug || '',
+        fabric_spec: p.fabric_spec || '',
+        active: p.active ? 1 : 0,
+        primary_image: p.primary_image || '',
+        is_featured: p.is_featured ? 1 : 0,
+        is_b2b_eligible: p.is_b2b_eligible ? 1 : 0,
+        is_outlet: p.is_outlet ? 1 : 0,
+        preorder_allowed: p.preorder_allowed ? 1 : 0,
+        price_en: en?.price ?? '',
+        price_no: no?.price ?? '',
+        price_it: it?.price ?? '',
+        price_vn: vn?.price ?? '',
+        compare_at_en: en?.compare_at_price ?? '',
+        compare_at_no: no?.compare_at_price ?? '',
+        compare_at_it: it?.compare_at_price ?? '',
+        compare_at_vn: vn?.compare_at_price ?? '',
+        stock_en: en?.stock_qty ?? '',
+        stock_no: no?.stock_qty ?? '',
+        stock_it: it?.stock_qty ?? '',
+        stock_vn: vn?.stock_qty ?? '',
+        warehouse_en: en?.warehouse_location || '',
+        warehouse_no: no?.warehouse_location || '',
+        warehouse_it: it?.warehouse_location || '',
+        warehouse_vn: vn?.warehouse_location || '',
+        storefront_path: p.slug ? `/en/product/${p.slug}/` : '',
+      };
+    });
+
+    const fabricCounts = new Map<string, number>();
+    for (const row of built) {
+      if (!row.fabric_code) continue;
+      fabricCounts.set(row.fabric_code, (fabricCounts.get(row.fabric_code) || 0) + 1);
+    }
 
     csv = toCsv(
-      ['sku', 'category_slug', 'region_code', 'title', 'price', 'compare_at_price', 'stock_qty', 'warehouse_location'],
-      rows.map((r) => [
+      [
+        'product_id',
+        'sku',
+        'slug',
+        'fabric_code',
+        'same_fabric_style_count',
+        'active',
+        'category_slug',
+        'fabric_spec',
+        'title_en',
+        'title_no',
+        'title_it',
+        'title_vn',
+        'price_en',
+        'price_no',
+        'price_it',
+        'price_vn',
+        'compare_at_en',
+        'compare_at_no',
+        'compare_at_it',
+        'compare_at_vn',
+        'stock_en',
+        'stock_no',
+        'stock_it',
+        'stock_vn',
+        'warehouse_en',
+        'warehouse_no',
+        'warehouse_it',
+        'warehouse_vn',
+        'primary_image',
+        'storefront_path',
+        'is_featured',
+        'is_b2b_eligible',
+        'is_outlet',
+        'preorder_allowed',
+      ],
+      built.map((r) => [
+        r.product_id,
         r.sku,
+        r.slug,
+        r.fabric_code,
+        r.fabric_code ? fabricCounts.get(r.fabric_code) || 1 : 1,
+        r.active,
         r.category_slug,
-        r.region_code,
-        r.title,
-        r.price,
-        r.compare_at_price ?? '',
-        r.stock_qty,
-        r.warehouse_location,
+        r.fabric_spec,
+        r.title_en,
+        r.title_no,
+        r.title_it,
+        r.title_vn,
+        r.price_en,
+        r.price_no,
+        r.price_it,
+        r.price_vn,
+        r.compare_at_en,
+        r.compare_at_no,
+        r.compare_at_it,
+        r.compare_at_vn,
+        r.stock_en,
+        r.stock_no,
+        r.stock_it,
+        r.stock_vn,
+        r.warehouse_en,
+        r.warehouse_no,
+        r.warehouse_it,
+        r.warehouse_vn,
+        r.primary_image,
+        r.storefront_path,
+        r.is_featured,
+        r.is_b2b_eligible,
+        r.is_outlet,
+        r.preorder_allowed,
       ])
     );
-    filename = 'montenapoleone-products-multiregion.csv';
+    filename = 'montenapoleone-products.csv';
   } else if (resource === 'orders') {
     if (!hasPermission(user, 'manage_orders')) {
       res.status(403).json({ error: 'Insufficient permissions' });
@@ -6684,7 +7351,7 @@ app.post('/api/admin/stock/adjust-bulk', requirePermission('manage_inventory'), 
 
 app.get(
   '/api/admin/tailoring-specs',
-  requireAnyPermission('manage_products', 'manage_settings'),
+  requirePermission('manage_settings'),
   (_req, res) => {
   const specs = db
     .prepare('SELECT * FROM tailoring_size_specs ORDER BY fit ASC, size_label ASC')
@@ -6692,7 +7359,7 @@ app.get(
   res.json({ specs });
 });
 
-app.post('/api/admin/tailoring-specs/sync-size-guides', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/tailoring-specs/sync-size-guides', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to sync size guide sketches.' });
@@ -6711,7 +7378,7 @@ app.post('/api/admin/tailoring-specs/sync-size-guides', requireStaffOrOwner, (re
   res.json({ ok: true, ...result, specs });
 });
 
-app.post('/api/admin/tailoring-specs/bulk', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/tailoring-specs/bulk', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to edit tailoring size matrix.' });
@@ -6812,12 +7479,12 @@ app.post('/api/admin/tailoring-specs/bulk', requireStaffOrOwner, (req: AuthedReq
 // Backend-Editable Collar & Cuff Studio Routes
 app.get(
   '/api/admin/tailoring-options',
-  requireAnyPermission('manage_products', 'manage_settings'),
+  requirePermission('manage_settings'),
   (_req, res) => {
   res.json({ options: getTailoringOptions(true) });
 });
 
-app.post('/api/admin/tailoring-options', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/tailoring-options', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to add collar/cuff option.' });
@@ -6871,7 +7538,7 @@ app.post('/api/admin/tailoring-options', requireStaffOrOwner, (req: AuthedReques
   }
 });
 
-app.patch('/api/admin/tailoring-options/reorder', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/tailoring-options/reorder', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to reorder tailoring options.' });
@@ -6897,7 +7564,7 @@ app.patch('/api/admin/tailoring-options/reorder', requireStaffOrOwner, (req: Aut
   res.json({ ok: true, options: getTailoringOptions(true) });
 });
 
-app.post('/api/admin/tailoring-options/sync-products', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/tailoring-options/sync-products', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -6913,7 +7580,7 @@ app.post('/api/admin/tailoring-options/sync-products', requireStaffOrOwner, (req
   res.json({ ok: true, updatedProducts: info.changes });
 });
 
-app.patch('/api/admin/tailoring-options/bulk', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/tailoring-options/bulk', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to bulk save collar/cuff options.' });
@@ -6988,7 +7655,7 @@ app.patch('/api/admin/tailoring-options/bulk', requireStaffOrOwner, (req: Authed
   }
 });
 
-app.patch('/api/admin/tailoring-options/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/tailoring-options/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to edit collar/cuff option.' });
@@ -7032,7 +7699,7 @@ app.patch('/api/admin/tailoring-options/:id', requireStaffOrOwner, (req: AuthedR
   }
 });
 
-app.delete('/api/admin/tailoring-options/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.delete('/api/admin/tailoring-options/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7368,7 +8035,7 @@ app.get(
 // HERO SLIDER & SITE SETTINGS (PROMO POPUP, BULK TIERS, AI AGENT) MANAGEMENT
 // ---------------------------------------------------------------------------
 
-app.get('/api/admin/hero-slides', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.get('/api/admin/hero-slides', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7382,7 +8049,7 @@ app.get('/api/admin/hero-slides', requireStaffOrOwner, (req: AuthedRequest, res)
   res.json({ slides });
 });
 
-app.post('/api/admin/hero-slides', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/hero-slides', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7424,7 +8091,7 @@ app.post('/api/admin/hero-slides', requireStaffOrOwner, (req: AuthedRequest, res
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
 
-app.patch('/api/admin/hero-slides/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/hero-slides/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7473,7 +8140,7 @@ app.patch('/api/admin/hero-slides/:id', requireStaffOrOwner, (req: AuthedRequest
   res.json({ ok: true });
 });
 
-app.delete('/api/admin/hero-slides/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.delete('/api/admin/hero-slides/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7797,7 +8464,7 @@ app.patch('/api/admin/site-settings/:key', requirePermission('manage_settings'),
 // STOREFRONT NAVIGATION & MEGA-MENU MANAGEMENT (ADMIN)
 // ---------------------------------------------------------------------------
 
-app.get('/api/admin/menu', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.get('/api/admin/menu', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to manage navigation.' });
@@ -7819,7 +8486,7 @@ app.get('/api/admin/menu', requireStaffOrOwner, (req: AuthedRequest, res) => {
   res.json({ categories, menuItems });
 });
 
-app.get('/api/admin/categories', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.get('/api/admin/categories', requireAnyPermission('manage_products', 'manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to inspect categories.' });
@@ -7833,7 +8500,7 @@ app.get('/api/admin/categories', requireStaffOrOwner, (req: AuthedRequest, res) 
   res.json({ categories });
 });
 
-app.post('/api/admin/menu/items', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/menu/items', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7862,7 +8529,7 @@ app.post('/api/admin/menu/items', requireStaffOrOwner, (req: AuthedRequest, res)
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
 
-app.patch('/api/admin/menu/items/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/menu/items/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7900,7 +8567,7 @@ app.patch('/api/admin/menu/items/:id', requireStaffOrOwner, (req: AuthedRequest,
   res.json({ ok: true });
 });
 
-app.delete('/api/admin/menu/items/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.delete('/api/admin/menu/items/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7912,7 +8579,7 @@ app.delete('/api/admin/menu/items/:id', requireStaffOrOwner, (req: AuthedRequest
   res.json({ ok: true });
 });
 
-app.post('/api/admin/categories', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/categories', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7950,7 +8617,7 @@ app.post('/api/admin/categories', requireStaffOrOwner, (req: AuthedRequest, res)
   }
 });
 
-app.patch('/api/admin/categories/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.patch('/api/admin/categories/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -7991,7 +8658,7 @@ app.patch('/api/admin/categories/:id', requireStaffOrOwner, (req: AuthedRequest,
   res.json({ ok: true });
 });
 
-app.post('/api/admin/categories/reorder', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/categories/reorder', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -8014,7 +8681,7 @@ app.post('/api/admin/categories/reorder', requireStaffOrOwner, (req: AuthedReque
   res.json({ ok: true });
 });
 
-app.post('/api/admin/categories/import-wp', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.post('/api/admin/categories/import-wp', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -8082,7 +8749,7 @@ app.post('/api/admin/categories/import-wp', requireStaffOrOwner, (req: AuthedReq
   res.json({ ok: true, importedCount, updatedCount, total: parsed.length, errors });
 });
 
-app.delete('/api/admin/categories/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.delete('/api/admin/categories/:id', requirePermission('manage_settings'), (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_products') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions.' });
@@ -8416,14 +9083,6 @@ function resolveRequestOrigin(req: express.Request): string {
   return `${fallbackProto}://${fallbackHost}`;
 }
 
-function escapeHtmlAttr(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 function injectSeoIntoHtml(html: string, req: express.Request): string {
   const parsed = parseStorefrontUrl(req.path || '/');
   const rc: RegionCode = parsed.region || parseRegion(req.query.region);
@@ -8542,71 +9201,31 @@ function injectSeoIntoHtml(html: string, req: express.Request): string {
     category: parsed.category,
     categoryRecord,
     product: productRecord,
+    slug: parsed.view === 'info' || parsed.view === 'article' ? parsed.slug || parsed.infoPage || parsed.articleSlug : undefined,
     origin,
   });
 
   const htmlLang = rc === 'no' ? 'nb' : rc === 'vn' ? 'vi' : rc;
-  const hreflangTags = seo.hreflangs
-    .map((h) => `<link rel="alternate" hreflang="${escapeHtmlAttr(h.hreflang)}" href="${escapeHtmlAttr(h.href)}" />`)
-    .join('\n    ');
+  return applySeoMetadataToHtml(html, seo, { htmlLang });
+}
 
-  const productOpenGraphTags = seo.productMeta
-    ? `\n    <meta property="product:price:amount" content="${escapeHtmlAttr(String(seo.productMeta.priceAmount))}" />` +
-      `\n    <meta property="product:price:currency" content="${escapeHtmlAttr(seo.productMeta.priceCurrency)}" />` +
-      `\n    <meta property="product:availability" content="${escapeHtmlAttr(seo.productMeta.availability)}" />` +
-      `\n    <meta property="product:retailer_item_id" content="${escapeHtmlAttr(seo.productMeta.retailerItemId)}" />`
-    : '';
-
-  let out = html;
-  out = out.replace(/<html lang="[^"]*">/, `<html lang="${htmlLang}">`);
-  out = out.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtmlAttr(seo.title)}</title>`);
-  out = out.replace(
-    /<meta name="description" content="[^"]*"\s*\/?>/,
-    `<meta name="description" content="${escapeHtmlAttr(seo.description)}" />`
-  );
-  if (out.includes('<meta name="keywords"')) {
-    out = out.replace(
-      /<meta name="keywords" content="[^"]*"\s*\/?>/,
-      `<meta name="keywords" content="${escapeHtmlAttr(seo.keywords)}" />`
-    );
+function resolvePrerenderedHtmlPath(distDir: string, requestPath: string): string | null {
+  const clean = (requestPath.split('?')[0] || '/').replace(/\/+$/, '') || '/';
+  const candidates =
+    clean === '/'
+      ? [path.join(distDir, 'index.html')]
+      : [
+          path.join(distDir, clean.replace(/^\//, ''), 'index.html'),
+          path.join(distDir, `${clean.replace(/^\//, '')}.html`),
+        ];
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (!resolved.startsWith(path.resolve(distDir) + path.sep) && resolved !== path.resolve(distDir, 'index.html')) {
+      continue;
+    }
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return resolved;
   }
-  out = out.replace(
-    /<meta name="robots" content="[^"]*"\s*\/?>/,
-    `<meta name="robots" content="${escapeHtmlAttr(seo.robots)}" />`
-  );
-  out = out.replace(
-    /<link rel="canonical" href="[^"]*"\s*\/?>/,
-    `<link rel="canonical" href="${escapeHtmlAttr(seo.canonicalUrl)}" />`
-  );
-  out = out.replace(
-    /<meta property="og:title" content="[^"]*"\s*\/?>/,
-    `<meta property="og:title" content="${escapeHtmlAttr(seo.title)}" />`
-  );
-  out = out.replace(
-    /<meta property="og:description" content="[^"]*"\s*\/?>/,
-    `<meta property="og:description" content="${escapeHtmlAttr(seo.description)}" />`
-  );
-  out = out.replace(
-    /<meta property="og:type" content="[^"]*"\s*\/?>/,
-    `<meta property="og:type" content="${escapeHtmlAttr(seo.ogType)}" />\n    <meta property="og:site_name" content="${escapeHtmlAttr(seo.ogSiteName)}" />\n    <meta property="og:locale" content="${escapeHtmlAttr(seo.ogLocale)}" />\n    <meta property="og:url" content="${escapeHtmlAttr(seo.canonicalUrl)}" />\n    <meta property="og:image" content="${escapeHtmlAttr(seo.ogImage)}" />\n    <meta property="og:image:alt" content="${escapeHtmlAttr(seo.ogImageAlt)}" />${productOpenGraphTags}${hreflangTags ? `\n    ${hreflangTags}` : ''}`
-  );
-  out = out.replace(
-    /<meta name="twitter:title" content="[^"]*"\s*\/?>/,
-    `<meta name="twitter:title" content="${escapeHtmlAttr(seo.title)}" />`
-  );
-  out = out.replace(
-    /<meta name="twitter:description" content="[^"]*"\s*\/?>/,
-    `<meta name="twitter:description" content="${escapeHtmlAttr(seo.description)}" />`
-  );
-  out = out.replace(
-    /<meta name="twitter:image" content="[^"]*"\s*\/?>/,
-    `<meta name="twitter:image" content="${escapeHtmlAttr(seo.ogImage)}" />`
-  );
-  out = out.replace(
-    /<script id="mn-structured-data" type="application\/ld\+json">[\s\S]*?<\/script>/,
-    `<script id="mn-structured-data" type="application/ld+json">${JSON.stringify(seo.jsonLd).replace(/</g, '\\u003c')}</script>`
-  );
-  return out;
+  return null;
 }
 
 app.get('/robots.txt', (req, res) => {
@@ -8724,10 +9343,20 @@ async function startServer() {
   const PORT = 3000;
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const spaShellPath = path.join(distDir, '__spa_shell.html');
     app.use(express.static(distDir, { index: false }));
     app.get('*', (req, res) => {
-      const indexPath = path.join(distDir, 'index.html');
-      const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+      // Prefer build-time prerendered HTML (crawlable body). Re-apply SEO so
+      // Product AggregateRating / offers stay current without a rebuild.
+      const prerendered = resolvePrerenderedHtmlPath(distDir, req.path || '/');
+      if (prerendered) {
+        const rawHtml = fs.readFileSync(prerendered, 'utf-8');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(injectSeoIntoHtml(rawHtml, req));
+        return;
+      }
+      const shellPath = fs.existsSync(spaShellPath) ? spaShellPath : path.join(distDir, 'index.html');
+      const rawHtml = fs.readFileSync(shellPath, 'utf-8');
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(injectSeoIntoHtml(rawHtml, req));
     });

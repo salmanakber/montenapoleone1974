@@ -34,8 +34,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onToggleWishlist,
   onNavigateB2B,
 }) => {
-  const [visibleLimit, setVisibleLimit] = useState(6);
+  const CATALOG_PAGE_SIZE = 24;
+  const [visibleLimit, setVisibleLimit] = useState(CATALOG_PAGE_SIZE);
   const carouselRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const [canScrollCarousel, setCanScrollCarousel] = useState(false);
 
   const scrollCarousel = (dir: -1 | 1) => {
@@ -105,6 +107,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [products, selectedCategory, matchingCategorySlugs, searchQuery]);
 
   useEffect(() => {
+    setVisibleLimit(CATALOG_PAGE_SIZE);
+  }, [selectedCategory, searchQuery]);
+
+  useEffect(() => {
     const el = carouselRef.current;
     if (!el) return;
     const update = () => {
@@ -124,6 +130,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [topCategories.length]);
 
   const displayedProducts = filteredProducts.slice(0, visibleLimit);
+  const hasMoreProducts = filteredProducts.length > displayedProducts.length;
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMoreProducts) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setVisibleLimit((prev) => Math.min(prev + CATALOG_PAGE_SIZE, filteredProducts.length));
+      },
+      { root: null, rootMargin: '640px 0px', threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreProducts, filteredProducts.length, visibleLimit]);
 
   return (
     <main className="pt-20 pb-20 max-w-[1720px] mx-auto px-1.5 sm:px-3 min-h-[75vh]">
@@ -153,7 +174,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               type="button"
               onClick={() => {
                 onSelectCategory('all');
-                setVisibleLimit(9);
               }}
               className={`mn-cat-tab snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
                 selectedCategory === 'all'
@@ -175,7 +195,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       onNavigateB2B();
                     } else {
                       onSelectCategory(cat.slug);
-                      setVisibleLimit(9);
                     }
                   }}
                   className={`mn-cat-tab snap-start flex-none sm:flex-1 min-w-fit px-5 py-3.5 flex items-center justify-center border-r border-black/10 last:border-r-0 transition-colors whitespace-nowrap cursor-pointer ${
@@ -287,16 +306,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             ))}
           </div>
 
-          {filteredProducts.length > displayedProducts.length && (
-            <div className="mt-8 text-center">
-              <button
-                type="button"
-                onClick={() => setVisibleLimit((prev) => prev + 6)}
-                className="px-7 py-2.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.14em] transition-colors cursor-pointer"
-              >
-                {copy.catalog.loadMore}
-              </button>
-            </div>
+          {hasMoreProducts && (
+            <div
+              ref={loadMoreRef}
+              data-testid="catalog-infinite-scroll-sentinel"
+              className="mt-8 h-8"
+              aria-hidden="true"
+            />
           )}
         </>
       )}

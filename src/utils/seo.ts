@@ -421,12 +421,24 @@ export function buildSeoMetadata(params: {
 
   if (params.view === 'product' && params.product) {
     const p = params.product;
-    const rawTitle = (p.seo_title || '').trim() || `${p.title} (${p.fabric_spec}) – Monte Napoleone 1974`;
-    const title = clampSeoText(rawTitle, 32, 60, `| Bespoke ${params.region.currency_code}`);
-    const rawDesc =
-      (p.seo_description || '').trim() ||
-      `Shop ${p.title} crafted from ${p.fabric_spec}. Free bespoke sleeve & shirt length tailoring in ${params.region.name} with worldwide DHL Express dispatch.`;
-    const description = clampSeoText(rawDesc, 120, 160, 'Monte Napoleone Treviso 1974.');
+    const customTitle = (p.seo_title || '').trim();
+    const title = customTitle
+      ? customTitle.replace(/\s+/g, ' ').slice(0, 70)
+      : clampSeoText(
+          `${p.title} (${p.fabric_spec}) – Monte Napoleone 1974`,
+          32,
+          60,
+          `| Bespoke ${params.region.currency_code}`
+        );
+    const customDesc = (p.seo_description || '').trim();
+    const description = customDesc
+      ? customDesc.replace(/\s+/g, ' ').slice(0, 320)
+      : clampSeoText(
+          `Shop ${p.title} crafted from ${p.fabric_spec}. Free bespoke sleeve & shirt length tailoring in ${params.region.name} with worldwide DHL Express dispatch.`,
+          120,
+          160,
+          'Monte Napoleone Treviso 1974.'
+        );
     const keywords =
       (p.seo_keywords || '').trim() ||
       [
@@ -502,6 +514,7 @@ export function buildSeoMetadata(params: {
         '@type': 'AggregateRating',
         ratingValue: Number(avgRating.toFixed(1)),
         reviewCount,
+        ratingCount: reviewCount,
         bestRating: 5,
         worstRating: 1,
       };

@@ -27,14 +27,23 @@ interface MediaLibraryPanelProps {
   onSelectedAssetChange?: (asset: MediaAsset | null) => void;
 }
 
-const FOLDERS: Array<MediaAsset['folder'] | 'all'> = [
+/** Folder chips + virtual "videos" filter (by mime), not a DB folder. */
+const FOLDERS: Array<MediaAsset['folder'] | 'all' | 'videos'> = [
   'all',
+  'videos',
   'products',
   'editorial',
   'hero',
   'tailoring',
   'uploads',
 ];
+
+function isVideoAsset(m: MediaAsset): boolean {
+  const mime = String(m.mime_type || '').toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  const url = String(m.url || '').toLowerCase();
+  return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url);
+}
 
 const PAGE_SIZE_OPTIONS = [24, 48, 96] as const;
 
@@ -143,7 +152,21 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   const [editAlt, setEditAlt] = useState('');
   const [editCaption, setEditCaption] = useState('');
+  const [editName, setEditName] = useState('');
+  const [editSlug, setEditSlug] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
+
+  const filenameStem = (filename: string) =>
+    String(filename || '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .pop()!
+      .replace(/\.[a-z0-9]{1,8}$/i, '');
+
+  const filenameExt = (filename: string) => {
+    const m = String(filename || '').match(/(\.[a-z0-9]{1,8})$/i);
+    return m ? m[1].toLowerCase() : '';
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const gridTopRef = useRef<HTMLDivElement>(null);
@@ -156,7 +179,11 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return media.filter((m) => {
-      if (selectedFolder !== 'all' && m.folder !== selectedFolder) return false;
+      if (selectedFolder === 'videos') {
+        if (!isVideoAsset(m)) return false;
+      } else if (selectedFolder !== 'all' && m.folder !== selectedFolder) {
+        return false;
+      }
       if (!q) return true;
       const group = deriveProductGroup(m, productIndex).toLowerCase();
       return (
@@ -164,7 +191,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         m.alt_text.toLowerCase().includes(q) ||
         m.caption.toLowerCase().includes(q) ||
         group.includes(q) ||
-        m.url.toLowerCase().includes(q)
+        m.url.toLowerCase().includes(q) ||
+        String(m.mime_type || '')
+          .toLowerCase()
+          .includes(q)
       );
     });
   }, [media, selectedFolder, search, productIndex]);
@@ -249,8 +279,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   useEffect(() => {
     if (activeAsset) {
-      setEditAlt(activeAsset.alt_text);
-      setEditCaption(activeAsset.caption);
+      setEditAlt(activeAsset.alt_text || '');
+      setEditCaption(activeAsset.caption || '');
+      setEditName(activeAsset.original_name || '');
+      setEditSlug(filenameStem(activeAsset.filename || activeAsset.url));
     }
   }, [activeAsset?.id]);
 
@@ -260,8 +292,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
 
   const selectAsset = (asset: MediaAsset) => {
     setSelectedId(asset.id);
-    setEditAlt(asset.alt_text);
-    setEditCaption(asset.caption);
+    setEditAlt(asset.alt_text || '');
+    setEditCaption(asset.caption || '');
+    setEditName(asset.original_name || '');
+    setEditSlug(filenameStem(asset.filename || asset.url));
     onSelectedAssetChange?.(asset);
   };
 
@@ -338,8 +372,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
         }
         if (data.media?.id) {
           setSelectedId(data.media.id);
-          setEditAlt(data.media.alt_text);
-          setEditCaption(data.media.caption);
+          setEditAlt(data.media.alt_text || '');
+          setEditCaption(data.media.caption || '');
+          setEditName(data.media.original_name || '');
+          setEditSlug(filenameStem(data.media.filename || data.media.url || ''));
         }
       }
       onRefresh();
@@ -353,19 +389,38 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
   const handleSaveMeta = async () => {
     if (!activeAsset) return;
     setSavingMeta(true);
+    setError(null);
     try {
-      await fetch(`/api/admin/media/${activeAsset.id}`, {
+      const res = await fetch(`/api/admin/media/${activeAsset.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          alt_text: editAlt || activeAsset.alt_text,
+          original_name: editName.trim() || activeAsset.original_name,
+          slug: editSlug.trim(),
+          alt_text: editAlt,
           caption: editCaption,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(String((data as { error?: string }).error || 'Could not save media metadata.'));
+        return;
+      }
+      const updated = (data as { media?: MediaAsset }).media;
+      if (updated?.id) {
+        setSelectedId(updated.id);
+        setEditName(updated.original_name || '');
+        setEditSlug(filenameStem(updated.filename || updated.url));
+        setEditAlt(updated.alt_text || '');
+        setEditCaption(updated.caption || '');
+        onSelectedAssetChange?.(updated);
+      }
       onRefresh();
+    } catch {
+      setError('Network error saving media metadata.');
     } finally {
       setSavingMeta(false);
     }
@@ -431,11 +486,11 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
           <UploadCloud className="w-6 h-6 text-[#142B4E] shrink-0" />
           <div>
             <div className="text-xs font-semibold text-[#1A1A1A]">
-              Media Library · Drag & Drop JPG, PNG, WebP (max 8MB)
+              Media Library · Drag & Drop JPG, PNG, WebP, MP4/MOV (max 40MB)
             </div>
             <div className="text-[11px] text-neutral-500">
-              Files are stored cleanly on the Node.js server and ready for products, hero sliders, and
-              lookbooks.
+              Images and short product videos. Use the Videos filter to list clips only; assign Slot 06
+              on the product gallery.
             </div>
           </div>
         </div>
@@ -499,7 +554,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                   : 'text-neutral-600 hover:text-[#1A1A1A]'
               }`}
             >
-              {f === 'all' ? 'All Media' : f}
+              {f === 'all' ? 'All Media' : f === 'videos' ? 'Videos' : f}
             </button>
           ))}
         </div>
@@ -787,9 +842,6 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
               </div>
 
               <div className="text-[11px] font-mono-tabular text-neutral-600 space-y-0.5">
-                <div className="truncate font-medium text-[#1A1A1A]">
-                  {activeAsset.original_name}
-                </div>
                 <div>
                   {activeAsset.mime_type} · {activeAsset.width}×{activeAsset.height} ·{' '}
                   {Math.max(1, Math.round(activeAsset.size_bytes / 1024))} KB
@@ -797,36 +849,79 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                 <div>Uploaded by {activeAsset.uploaded_by}</div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  readOnly
-                  value={activeAsset.url}
-                  className="flex-1 px-2.5 py-1.5 text-[11px] font-mono-tabular border border-neutral-300 bg-white text-neutral-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleCopyUrl(activeAsset)}
-                  className="px-2.5 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-100 text-xs inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {copiedId === activeAsset.id ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#4F8A47]" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
               <div className="space-y-2.5 pt-2 border-t border-neutral-200">
+                <div>
+                  <label className="block text-[11px] text-neutral-600 mb-1">Display name</label>
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder="Visible name in library"
+                    className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-neutral-600 mb-1">
+                    File slug
+                    <span className="ml-1 normal-case tracking-normal text-neutral-400">
+                      (renames file URL)
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      value={editSlug}
+                      onChange={(e) =>
+                        setEditSlug(
+                          e.target.value
+                            .toLowerCase()
+                            .replace(/[^a-z0-9-]+/g, '-')
+                            .replace(/-{2,}/g, '-')
+                        )
+                      }
+                      placeholder="e.g. f94-fabric-closeup"
+                      className="flex-1 px-2.5 py-1.5 text-xs font-mono-tabular border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
+                    />
+                    <span className="text-[11px] font-mono-tabular text-neutral-500 shrink-0">
+                      {filenameExt(activeAsset.filename || activeAsset.url)}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[10px] font-mono-tabular text-neutral-500 break-all">
+                    {(activeAsset.url.includes('/')
+                      ? activeAsset.url.slice(0, activeAsset.url.lastIndexOf('/') + 1)
+                      : '/uploads/') +
+                      (editSlug.trim() || filenameStem(activeAsset.filename || activeAsset.url)) +
+                      filenameExt(activeAsset.filename || activeAsset.url)}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={activeAsset.url}
+                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono-tabular border border-neutral-300 bg-white text-neutral-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyUrl(activeAsset)}
+                    className="px-2.5 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-100 text-xs inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedId === activeAsset.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#4F8A47]" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
                 <div>
                   <label className="block text-[11px] text-neutral-600 mb-1">Alt Text (SEO)</label>
                   <input
-                    value={editAlt || activeAsset.alt_text}
+                    value={editAlt}
                     onChange={(e) => setEditAlt(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
                   />
@@ -834,7 +929,7 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                 <div>
                   <label className="block text-[11px] text-neutral-600 mb-1">Caption</label>
                   <input
-                    value={editCaption || activeAsset.caption}
+                    value={editCaption}
                     onChange={(e) => setEditCaption(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs border border-neutral-300 bg-white outline-none focus:border-[#142B4E]"
                   />
@@ -844,10 +939,10 @@ export const MediaLibraryPanel: React.FC<MediaLibraryPanelProps> = ({
                   <button
                     type="button"
                     disabled={savingMeta}
-                    onClick={handleSaveMeta}
-                    className="flex-1 py-2 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-xs font-medium transition-colors cursor-pointer"
+                    onClick={() => void handleSaveMeta()}
+                    className="flex-1 py-2 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
                   >
-                    {savingMeta ? 'Saving...' : 'Save Metadata'}
+                    {savingMeta ? 'Saving...' : 'Save Name & Metadata'}
                   </button>
                   {pickerMode && onSelectMedia && (
                     <button
