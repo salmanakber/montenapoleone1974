@@ -7,6 +7,8 @@ alwaysApply: true
 
 **Incident (2026-12-08 → 2026-12-09):** After image-compress + deploy, stage lost product/hero images and looked like a demo. Cause was agent deploy using `rsync -az --delete` on `/var/www/montenapoleone/uploads` from an incomplete local mirror (uploads are gitignored / not fully on laptop). Server-only files (heroes, collars, banners, many `woo-*`) were deleted. SQLite also corrupted during overlapping deploy/DB ops. Recovery: restore `data/montenapoleone.db` from a known-good backup (`bak-launch-*`), recover uploads from WordPress `/var/www/wordpress/wp-content/uploads` + git, remap PNG→JPG after compress.
 
+**Live data is newer than the laptop.** Stage currently holds admin photos, prices, API keys, and copy that are not fully on this machine. A normal `git reset --hard` is dangerous while `data/montenapoleone.db` or `uploads/` are still tracked, because Git will overwrite the live files with the committed laptop copies.
+
 ## Hard rules
 
 1. **Never** `rsync --delete` (or `rm -rf`) on server `uploads/`, `public/media/`, or `data/*.db` unless the user explicitly orders a wipe **and** a verified full backup exists on the server first.
@@ -14,8 +16,25 @@ alwaysApply: true
 3. Assume local `uploads/` is incomplete. Server is source of truth for media uploaded in admin.
 4. Before any server DB touch: copy `data/montenapoleone.db` → `data/montenapoleone.db.bak-YYYYMMDD-HHMMSS`, stop or avoid writers if replacing the file, then `pragma integrity_check` must be `ok`.
 5. Never deploy a local SQLite file over production/stage unless the user explicitly asks and the local file is newer **and** integrity-checked.
-6. After media compress (PNG→JPG): update DB URLs; do not delete originals until URLs are verified live (HTTP 200).
-7. After deploy: verify `/api/storefront/bootstrap` returns JSON with products, spot-check hero + product image URLs return 200, confirm PM2 `montenapoleone-stage` online — before telling the user deploy is done.
+6. Never commit or push `data/montenapoleone.db`, `uploads/`, `public/media/`, or `.env`. Untrack them with `git rm --cached` if they reappear.
+7. Never deploy with bare `git reset --hard origin/main`. Use `scripts/safe-deploy-stage.sh` on the server so live DB, uploads, public/media, and `.env` are snapshotted first and restored after the code update.
+8. After media compress (PNG→JPG): update DB URLs; do not delete originals until URLs are verified live (HTTP 200).
+9. After deploy: verify `/api/storefront/bootstrap` returns JSON with products, spot-check hero + product image URLs return 200, confirm PM2 `montenapoleone-stage` online — before telling the user deploy is done.
+10. Do not deploy unless the user explicitly asks.
+
+## Safe deploy
+
+```bash
+# On the VPS only
+bash /var/www/montenapoleone/scripts/safe-deploy-stage.sh
+```
+
+Until that script is on the server, preserve live files **before** any git update and restore them **after**:
+
+```bash
+# FORBIDDEN as a standalone deploy step
+# git reset --hard origin/main
+```
 
 ## Safe upload sync example
 

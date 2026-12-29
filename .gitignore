@@ -7,9 +7,13 @@ coverage/
 .env*
 !.env.example
 
-# Protect live commerce data from accidental git overwrite on deploy
-data/*.db
-data/*.db-shm
-data/*.db-wal
-data/*.db.bak*
+# Protect live commerce data from accidental git overwrite on deploy.
+# These files stay on the server and must never be replaced by a laptop copy.
+data/*
+!data/.gitkeep
+*.db
+*.db-shm
+*.db-wal
+*.db.bak*
 uploads/
+public/media/

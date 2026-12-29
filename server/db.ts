@@ -561,13 +561,40 @@ export function syncTailoringSizeGuideSketches(): { updated: number; created: nu
       sketch_shirt_length, sketch_sleeve_length, sketch_waist, sketch_chest, sketch_bottom_hem, sketch_shoulder, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(fit, size_label) DO UPDATE SET
-      sketch_shirt_length = excluded.sketch_shirt_length,
-      sketch_sleeve_length = excluded.sketch_sleeve_length,
-      sketch_waist = excluded.sketch_waist,
-      sketch_chest = excluded.sketch_chest,
-      sketch_bottom_hem = excluded.sketch_bottom_hem,
-      sketch_shoulder = excluded.sketch_shoulder,
-      updated_at = datetime('now')
+      sketch_shirt_length = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_shirt_length, '')) = '' THEN excluded.sketch_shirt_length
+        ELSE tailoring_size_specs.sketch_shirt_length
+      END,
+      sketch_sleeve_length = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_sleeve_length, '')) = '' THEN excluded.sketch_sleeve_length
+        ELSE tailoring_size_specs.sketch_sleeve_length
+      END,
+      sketch_waist = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_waist, '')) = '' THEN excluded.sketch_waist
+        ELSE tailoring_size_specs.sketch_waist
+      END,
+      sketch_chest = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_chest, '')) = '' THEN excluded.sketch_chest
+        ELSE tailoring_size_specs.sketch_chest
+      END,
+      sketch_bottom_hem = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_bottom_hem, '')) = '' THEN excluded.sketch_bottom_hem
+        ELSE tailoring_size_specs.sketch_bottom_hem
+      END,
+      sketch_shoulder = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_shoulder, '')) = '' THEN excluded.sketch_shoulder
+        ELSE tailoring_size_specs.sketch_shoulder
+      END,
+      updated_at = CASE
+        WHEN TRIM(COALESCE(tailoring_size_specs.sketch_shirt_length, '')) = ''
+          OR TRIM(COALESCE(tailoring_size_specs.sketch_sleeve_length, '')) = ''
+          OR TRIM(COALESCE(tailoring_size_specs.sketch_waist, '')) = ''
+          OR TRIM(COALESCE(tailoring_size_specs.sketch_chest, '')) = ''
+          OR TRIM(COALESCE(tailoring_size_specs.sketch_bottom_hem, '')) = ''
+          OR TRIM(COALESCE(tailoring_size_specs.sketch_shoulder, '')) = ''
+        THEN datetime('now')
+        ELSE tailoring_size_specs.updated_at
+      END
   `);
 
   const fitDirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory());
