@@ -643,7 +643,8 @@ export const OrderDetailModal: React.FC<{
     const itemsSummary = order.items
       .map((it) => {
         const t = it.tailoring || ({} as BespokeTailoring);
-        return `<div class="line"><strong>${escapeHtml(it.quantity)}×</strong> ${escapeHtml(it.title)} · ${escapeHtml(t.fit || 'Regular Fit')} / ${escapeHtml(t.size || '40 / M')} · ${escapeHtml(t.collar || 'Spread')} / ${escapeHtml(t.cuff || 'Modern')}</div>`;
+        const preorderMark = it.isPreorder ? ' · PRE-ORDER · 14 days' : ' · 7 days';
+        return `<div class="line"><strong>${escapeHtml(it.quantity)}×</strong> ${escapeHtml(it.title)} · ${escapeHtml(t.fit || 'Regular Fit')} / ${escapeHtml(t.size || '40 / M')} · ${escapeHtml(t.collar || 'Spread')} / ${escapeHtml(t.cuff || 'Modern')}${preorderMark}</div>`;
       })
       .join('');
     openPrintWindow(
@@ -692,7 +693,7 @@ export const OrderDetailModal: React.FC<{
         <div class="item-head">
           <div>
             <div class="item-title">${idx + 1}. ${escapeHtml(it.title)}</div>
-            <div class="sku">SKU ${escapeHtml(it.sku)} · Qty ${escapeHtml(it.quantity)} · ${escapeHtml(formatRegionalPrice(it.unitPrice, order.region_code))} each</div>
+            <div class="sku">SKU ${escapeHtml(it.sku)} · Qty ${escapeHtml(it.quantity)} · ${escapeHtml(formatRegionalPrice(it.unitPrice, order.region_code))} each${it.isPreorder ? ' · PRE-ORDER · 14-day delivery' : ' · 7-day delivery'}</div>
           </div>
           <img src="${escapeHtml(abs(it.image))}" alt="" class="thumb" />
         </div>
@@ -835,6 +836,11 @@ export const OrderDetailModal: React.FC<{
                 B2B: {order.company_name} (Org/VAT {order.org_number})
               </div>
             )}
+            {(order.items || []).some((item) => item.isPreorder) && (
+              <div className="mt-2 inline-flex px-2 py-0.5 bg-[#142B4E] text-white text-[10px] font-semibold uppercase tracking-wider">
+                Contains Pre-Order · 14-day delivery
+              </div>
+            )}
           </div>
 
           <div>
@@ -886,7 +892,13 @@ export const OrderDetailModal: React.FC<{
                       </div>
                       <div className="text-[11px] text-neutral-600 mt-0.5 font-mono-tabular">
                         SKU {item.sku}
+                        {item.isPreorder ? ' · PRE-ORDER · 14-day delivery' : ' · 7-day delivery'}
                       </div>
+                      {item.isPreorder && (
+                        <div className="mt-1 inline-flex px-1.5 py-0.5 bg-[#142B4E] text-white text-[10px] font-semibold uppercase tracking-wider">
+                          Pre-Order
+                        </div>
+                      )}
                       <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
                         <div className="bg-[#FAFAFA] border border-neutral-200 px-2 py-1">
                           Fit: <strong>{fitLabel}</strong>

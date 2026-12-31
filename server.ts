@@ -1573,7 +1573,7 @@ app.post('/api/checkout/orders', async (req, res) => {
   const companyName = isB2B ? String(body.companyName || '').trim() || null : null;
   const orgNumber = isB2B ? String(body.orgNumber || '').trim() || null : null;
   const discountCode = isB2B ? '' : String(body.discountCode || '').trim();
-  const notes = String(body.notes || '').trim() || null;
+  let notes = String(body.notes || '').trim() || null;
 
   if (!customerName || !customerEmail || !shippingAddress || !shippingCity || !shippingPostalCode) {
     res.status(400).json({ error: 'Please complete all required customer and shipping fields.' });
@@ -1630,6 +1630,8 @@ app.post('/api/checkout/orders', async (req, res) => {
       unitPrice: number;
       quantity: number;
       tailoring: BespokeTailoring;
+      isPreorder: boolean;
+      deliveryDays: number;
     }> = [];
 
     for (const item of rawItems) {
@@ -1661,12 +1663,7 @@ app.post('/api/checkout/orders', async (req, res) => {
         throw new Error(`Product ID ${productId} is unavailable in ${region.name}.`);
       }
 
-      // B2B group orders are often produced to order — allow beyond on-hand when MOQ channel
-      if (!isB2B && row.stock_qty < qty && !row.preorder_allowed) {
-        throw new Error(
-          `Insufficient stock for "${row.title}" in ${region.warehouse_name} (${row.stock_qty} remaining).`
-        );
-      }
+      // Out-of-stock B2C shirts are accepted as pre-orders (14-day delivery).
 
       const fit = String(item.tailoring?.fit || '').trim() || 'Regular Fit';
       const size = String(item.tailoring?.size || '').trim() || '40 / M';
@@ -1728,7 +1725,7 @@ app.post('/api/checkout/orders', async (req, res) => {
         shoulderAdjustmentCm: Number(item.tailoring?.shoulderAdjustmentCm || 0),
         baseMeasurements,
         monogram: item.tailoring?.monogram
-          ? String(item.tailoring.monogram).slice(0, isB2B ? 40 : 6)
+          ? String(item.tailoring.monogram).slice(0, isB2B ? 40 : 5)
           : isB2B
             ? 'B2B MOQ'
             : undefined,
@@ -1754,6 +1751,12 @@ app.post('/api/checkout/orders', async (req, res) => {
       tailoring.tailoringSurcharge = tailoringFee;
 
       const effectiveUnitPrice = effectiveBasePrice + tailoringFee;
+
+      const onHand = variantRow
+        ? Math.max(0, Number(variantRow[variantStockCol] ?? 0))
+        : Math.max(0, Number(row.stock_qty) || 0);
+      const isPreorder = !isB2B && onHand < qty;
+      const deliveryDays = isPreorder ? 14 : 7;
 
       const prevStock = Number(row.stock_qty);
       const deductQty = prevStock > 0 ? Math.min(prevStock, qty) : 0;
@@ -1796,7 +1799,13 @@ app.post('/api/checkout/orders', async (req, res) => {
         unitPrice: effectiveUnitPrice,
         quantity: qty,
         tailoring,
+        isPreorder,
+        deliveryDays,
       });
+    }
+
+    if (validatedItems.some((item) => item.isPreorder)) {
+      notes = ['[PRE-ORDER]', notes].filter(Boolean).join(' ').trim();
     }
 
     const promoSettings = getPromoRules();

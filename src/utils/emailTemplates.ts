@@ -229,10 +229,17 @@ export function buildOrderEmailTemplate(params: {
       if (t.chestAdjustmentCm) mods.push(`Chest ${t.chestAdjustmentCm > 0 ? '+' : ''}${t.chestAdjustmentCm}cm`);
       if (t.shoulderAdjustmentCm) mods.push(`Shld ${t.shoulderAdjustmentCm > 0 ? '+' : ''}${t.shoulderAdjustmentCm}cm`);
       if (t.monogram) mods.push(`Monogram: ${t.monogram}`);
+      if (item.isPreorder) mods.push('Pre-Order · 14-day delivery');
+      else mods.push('7-day delivery');
       return `
         <tr>
           <td style="padding:12px 0;border-bottom:1px solid #ececec;font-size:13px;color:#1a1a1a;">
             <strong style="text-transform:uppercase;letter-spacing:0.04em;">${escHtml(item.title)}</strong>
+            ${
+              item.isPreorder
+                ? '<span style="display:inline-block;margin-left:6px;padding:1px 6px;background:#142B4E;color:#fff;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;">Pre-Order</span>'
+                : ''
+            }
             <div style="font-size:11px;color:#666;margin-top:3px;">
               SKU ${escHtml(item.sku)} · ${escHtml(t.fit)} · ${escHtml(t.size)} · ${escHtml(t.collar)} · ${escHtml(t.cuff)}
             </div>

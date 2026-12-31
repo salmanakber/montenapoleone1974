@@ -3995,6 +3995,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   B2B
                                 </span>
                               )}
+                              {(ord.items || []).some((item) => item.isPreorder) ||
+                              String(ord.notes || '').includes('[PRE-ORDER]') ? (
+                                <span className="px-1.5 py-0.5 bg-[#142B4E] text-white text-[10px] font-semibold uppercase">
+                                  Pre-Order
+                                </span>
+                              ) : null}
                               <span className="text-neutral-300">·</span>
                               <span className="text-xs font-medium">{ord.customer_name}</span>
                               <span className="text-neutral-300">·</span>

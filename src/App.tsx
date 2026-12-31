@@ -1099,6 +1099,7 @@ export default function App() {
           <ProductDetailView
             product={activeProduct}
             recommendations={products.filter((p) => p.id !== activeProduct.id)}
+            categories={categories}
             region={activeRegion}
             copy={copy}
             tailoringSpecs={tailoringSpecs}
@@ -1110,6 +1111,8 @@ export default function App() {
             wishlistIds={wishlistIds}
             onBack={() => navigate('catalog')}
             onOpenProduct={(slug) => navigate('product', { slug, reviewToken: null })}
+            onSelectCategory={(slug) => navigate('catalog', { category: slug })}
+            onNavigateB2B={() => navigate('b2b')}
             onToggleWishlist={handleToggleWishlist}
             onAddToBag={handleAddToBag}
             onSwitchToB2B={(p) => {

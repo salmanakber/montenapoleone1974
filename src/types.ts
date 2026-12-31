@@ -379,6 +379,10 @@ export interface OrderItemSnapshot {
   unitPrice: number;
   quantity: number;
   tailoring: BespokeTailoring;
+  /** True when this line was sold with insufficient on-hand stock. */
+  isPreorder?: boolean;
+  /** Worldwide DHL home-delivery estimate captured at checkout. */
+  deliveryDays?: number;
 }
 
 export interface OrderRecord {

@@ -261,14 +261,28 @@ export function resolveImportPriceSourceRegion(
   return sourceRegion;
 }
 
+export const IN_STOCK_DELIVERY_DAYS = 7;
+export const PREORDER_DELIVERY_DAYS = 14;
+
+/** Out-of-stock (or qty above on-hand) is sold as a pre-order. */
+export function isLinePreorder(stockQty: number, quantity = 1): boolean {
+  if (!Number.isFinite(Number(stockQty))) return false;
+  const stock = Math.max(0, Math.floor(Number(stockQty)));
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  return stock < qty;
+}
+
+export function deliveryDaysForStock(stockQty: number, quantity = 1): 7 | 14 {
+  return isLinePreorder(stockQty, quantity) ? PREORDER_DELIVERY_DAYS : IN_STOCK_DELIVERY_DAYS;
+}
+
 export function evaluateStockState(
   stockQty: number,
-  preorderAllowed: boolean
+  _preorderAllowed: boolean
 ): 'in_stock' | 'low_stock' | 'preorder' | 'out_of_stock' {
   if (stockQty > 5) return 'in_stock';
   if (stockQty > 0) return 'low_stock';
-  if (preorderAllowed) return 'preorder';
-  return 'out_of_stock';
+  return 'preorder';
 }
 
 export function calculateDhlShippingCost(

@@ -17,6 +17,7 @@ import {
   DEFAULT_PROMO_POPUP_SETTINGS,
   formatRegionalPrice,
   getAvailablePaymentMethods,
+  isLinePreorder,
 } from '../utils/commerce.ts';
 
 interface CheckoutViewProps {
@@ -443,6 +444,25 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     : copy.checkout.dhlTrackingPending}
                 </span>
               </div>
+              {(order.items || []).length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  {(order.items || []).map((item, idx) => (
+                    <div key={`${item.sku}-${idx}`} className="text-[11px] text-neutral-600">
+                      <span className="uppercase font-medium text-[#1A1A1A]">{item.title}</span>
+                      {item.isPreorder ? (
+                        <span className="ml-1.5 px-1.5 py-0.5 bg-[#142B4E] text-white text-[9px] uppercase tracking-wider">
+                          {copy.checkout.preorderBadge}
+                        </span>
+                      ) : null}
+                      <div>
+                        {item.isPreorder || item.deliveryDays === 14
+                          ? copy.checkout.deliveryDays14
+                          : copy.checkout.deliveryDays7}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {!order.billing_same_as_shipping && order.billing_address && (
                 <div className="mt-4 pt-3 border-t border-black/10" data-testid="order-receipt-billing">
@@ -990,6 +1010,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               )}
             </h2>
 
+            {items.some((item) => isLinePreorder(item.stockQty, item.quantity)) &&
+              items.some((item) => !isLinePreorder(item.stockQty, item.quantity)) ? (
+              <p className="text-[11px] text-[#142B4E] leading-relaxed">{copy.checkout.mixedDeliveryNote}</p>
+            ) : null}
+
             <div className="divide-y divide-black/10 max-h-72 overflow-y-auto">
               {items.map((item) => (
                 <div key={item.cartKey} className="py-3 flex gap-3">
@@ -1007,9 +1032,19 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                         </span>
                       )}
                       <span className="truncate">{item.title}</span>
+                      {isLinePreorder(item.stockQty, item.quantity) && (
+                        <span className="px-1 py-0.5 bg-[#142B4E] text-white text-[8px] tracking-wider">
+                          {copy.checkout.preorderBadge}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-neutral-500">
                       {item.tailoring.fit} · {item.tailoring.size} · Qty {item.quantity}
+                    </div>
+                    <div className="text-[10px] text-[#142B4E]">
+                      {isLinePreorder(item.stockQty, item.quantity)
+                        ? copy.checkout.deliveryDays14
+                        : copy.checkout.deliveryDays7}
                     </div>
                     <div className="text-[10px] text-neutral-500">
                       {item.tailoring.collar} · {item.tailoring.cuff}

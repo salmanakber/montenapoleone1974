@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type {
   BespokeTailoring,
+  CategoryRecord,
   Product,
   ProductReviewsResponse,
   RegionCode,
@@ -31,9 +32,11 @@ import {
   DEFAULT_TAILORING_SURCHARGE,
   evaluateStockState,
   formatRegionalPrice,
+  isLinePreorder,
   resolveOrderedTailoringOptions,
   resolveVariantPriceAndStock,
 } from '../utils/commerce.ts';
+import { PdpCategoryBar } from './PdpCategoryBar.tsx';
 import { ProductHoverCard } from './ProductHoverCard.tsx';
 import { ProductGalleryMedia } from './ProductGalleryMedia.tsx';
 import {
@@ -50,6 +53,7 @@ import {
 interface ProductDetailViewProps {
   product: Product;
   recommendations: Product[];
+  categories: CategoryRecord[];
   region: RegionConfig;
   copy: RegionCopy;
   tailoringSpecs: TailoringSizeSpec[];
@@ -61,6 +65,8 @@ interface ProductDetailViewProps {
   wishlistIds: number[];
   onBack: () => void;
   onOpenProduct: (slug: string) => void;
+  onSelectCategory: (slug: string) => void;
+  onNavigateB2B: () => void;
   onToggleWishlist: (productId: number) => void;
   onAddToBag: (product: Product, tailoring: BespokeTailoring) => void;
   onSwitchToB2B?: (product: Product) => void;
@@ -127,6 +133,7 @@ const CollarIllustration: React.FC<{ name: string }> = ({ name }) => {
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product,
   recommendations,
+  categories,
   region,
   copy,
   tailoringSpecs,
@@ -138,6 +145,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   wishlistIds,
   onBack,
   onOpenProduct,
+  onSelectCategory,
+  onNavigateB2B,
   onToggleWishlist,
   onAddToBag,
   onSwitchToB2B,
@@ -233,6 +242,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [monogram, setMonogram] = useState<string>('');
 
   const [fitDrawerOpen, setFitDrawerOpen] = useState(false);
+  const [fitSizeChosen, setFitSizeChosen] = useState(false);
   const [collarOpen, setCollarOpen] = useState(true);
   const [cuffOpen, setCuffOpen] = useState(false);
   const [tailoringOpen, setTailoringOpen] = useState(true);
@@ -288,6 +298,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     setLightboxIndex(null);
     setLightboxZoomed(false);
     setFitDrawerOpen(false);
+    setFitSizeChosen(false);
     setMobileSlide(0);
     setFit((prev) =>
       resolvedFitOptions.some((o) => o.value === prev)
@@ -456,8 +467,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   );
 
   const finalDisplayPrice = variantInfo.price + tailoringSurcharge;
-  const stockState = evaluateStockState(variantInfo.stockQty, product.preorder_allowed);
-  const canPurchase = stockState !== 'out_of_stock';
+  const stockState = evaluateStockState(
+    fitSizeChosen ? variantInfo.stockQty : product.stock_qty,
+    product.preorder_allowed
+  );
+  const isPreorder = isLinePreorder(fitSizeChosen ? variantInfo.stockQty : product.stock_qty);
 
   const tailoringZones: Array<{
     key: TailoringZoneKey;
@@ -529,7 +543,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     : tailoringZones.slice(0, 2);
 
   const handleAdd = () => {
-    if (!canPurchase) return;
+    if (!fitSizeChosen) {
+      setFitDrawerOpen(true);
+      scrollToSection(fitSectionRef);
+      return;
+    }
     const defaults = computeDefaultSizeMeasurements(fit, size);
     onAddToBag(product, {
       fit: fit || 'Regular Fit',
@@ -560,10 +578,20 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   return (
     <main className="pt-16 pb-36 lg:pb-32 max-w-[1920px] mx-auto px-0 md:pr-6 lg:pr-10">
+      <PdpCategoryBar
+        categories={categories}
+        product={product}
+        region={region}
+        copy={copy}
+        onSelectCategory={onSelectCategory}
+        onNavigateB2B={onNavigateB2B}
+      />
       {/* Compact Shipping & Regional Warehouse Notice Bar */}
       <div className="px-4 md:px-6 py-1.5 md:py-2 border-b border-black/10 flex items-center justify-between gap-2 text-[11px] md:text-xs text-neutral-600 mb-2 md:mb-3">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="truncate">{copy.pdp.freeShippingBanner}</span>
+          <span className="truncate">
+            {isPreorder ? copy.pdp.deliveryPreorder : copy.pdp.deliveryInStock}
+          </span>
         </div>
           <span className="hidden sm:inline text-[11px] font-mono-tabular text-neutral-500 shrink-0">
           {copy.pdp.skuLabel} {variantInfo.variantSku} · {product.warehouse_location}
@@ -993,9 +1021,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               }`}
               style={{ fontFamily: 'Figtree, serif' }}
             >
-              {stockState === 'out_of_stock'
-                ? copy.pdp.outOfStock
-                : stockState === 'preorder'
+              {isPreorder
                 ? copy.pdp.preorder
                 : `${copy.pdp.available} ${variantInfo.stockQty}`}
             </span>
@@ -1062,7 +1088,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   className="text-[14px] text-[#666666] mt-0.5"
                   style={{ fontFamily: 'Figtree, serif' }}
                 >
-                  {fit.toUpperCase()} · {size}
+                  {fitSizeChosen ? `${fit.toUpperCase()} · ${size}` : copy.pdp.chooseFitPrompt}
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-neutral-500" />
@@ -1456,9 +1482,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     <input
                       id="cuff-monogram"
                       type="text"
-                      maxLength={4}
+                      maxLength={5}
                       value={monogram}
-                      onChange={(e) => setMonogram(e.target.value.toUpperCase())}
+                      onChange={(e) => setMonogram(e.target.value.toUpperCase().slice(0, 5))}
                       placeholder={copy.pdp.cuffMonogramPlaceholder}
                       className="w-full px-3 py-1.5 text-xs border border-black/15 bg-white outline-none focus:border-[#142B4E]"
                     />
@@ -1471,12 +1497,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           {/* Primary Navy CTA */}
           <button
             type="button"
-            disabled={!canPurchase}
             onClick={handleAdd}
             className={`w-full py-3.5 px-6 text-xs uppercase tracking-[0.16em] font-medium transition-colors flex items-center justify-center gap-2 ${
-              !canPurchase
-                ? 'bg-neutral-300 text-neutral-500 cursor-not-allowed'
-                : justAdded
+              justAdded
                 ? 'bg-[#4F8A47] text-white cursor-pointer'
                 : 'bg-[#142B4E] hover:bg-[#0f213d] text-white cursor-pointer'
             }`}
@@ -1488,9 +1511,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               </>
             ) : (
               <span>
-                {canPurchase
-                  ? `${copy.pdp.addToBag} · ${formatRegionalPrice(finalDisplayPrice, region.code)}`
-                  : copy.pdp.outOfStock}
+                {`${isPreorder ? copy.pdp.preorderCta : copy.pdp.addToBag} · ${formatRegionalPrice(finalDisplayPrice, region.code)}`}
               </span>
             )}
           </button>
@@ -1795,7 +1816,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   {product.title}
                 </div>
                 <div className="text-[11px] font-mono-tabular text-neutral-500">
-                  {fit} · {size} · {collar} · {cuff}
+                  {fitSizeChosen ? `${fit} · ${size}` : copy.pdp.chooseFitPrompt} · {collar} · {cuff}
+                  {isPreorder ? ` · ${copy.checkout.preorderBadge}` : ''}
                 </div>
               </div>
             </div>
@@ -1812,13 +1834,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               )}
               <button
                 type="button"
-                disabled={!canPurchase}
                 onClick={handleAdd}
                 className="px-5 py-2.5 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-wider font-medium cursor-pointer"
               >
-                {canPurchase
-                  ? `${copy.pdp.addToBag} · ${formatRegionalPrice(finalDisplayPrice, region.code)}`
-                  : copy.pdp.outOfStock}
+                {`${isPreorder ? copy.pdp.preorderCta : copy.pdp.addToBag} · ${formatRegionalPrice(finalDisplayPrice, region.code)}`}
               </button>
             </div>
           </div>
@@ -1923,7 +1942,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setFitDrawerOpen(false)}
+                onClick={() => {
+                  setFitSizeChosen(true);
+                  setFitDrawerOpen(false);
+                }}
                 className="px-7 py-3 bg-[#142B4E] hover:bg-[#0f213d] text-white text-xs uppercase tracking-[0.16em] font-medium cursor-pointer"
               >
                 {copy.pdp.continueBtn}

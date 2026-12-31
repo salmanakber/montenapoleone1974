@@ -73,6 +73,10 @@ export interface RegionCopy {
     selectSize: string;
     chooseFitAndSizeTitle: string;
     chooseFitSizeHint: string;
+    chooseFitPrompt: string;
+    deliveryInStock: string;
+    deliveryPreorder: string;
+    preorderCta: string;
     continueBtn: string;
     readMore: string;
     showLess: string;
@@ -166,6 +170,10 @@ export interface RegionCopy {
     b2bGroupHint: string;
     b2bBadge: string;
     mixedCartNote: string;
+    mixedDeliveryNote: string;
+    deliveryDays7: string;
+    deliveryDays14: string;
+    preorderBadge: string;
     checkoutRetailCta: string;
     checkoutB2bCta: string;
     b2bCheckoutTitle: string;
@@ -316,6 +324,10 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       selectSize: 'Collar / Size',
       chooseFitAndSizeTitle: 'Choose fit and size',
       chooseFitSizeHint: 'Choose fit + size',
+      chooseFitPrompt: 'Choose',
+      deliveryInStock: 'Home delivery with DHL Express (7 days)',
+      deliveryPreorder: 'Home delivery with DHL Express (14 days) · Pre-Order',
+      preorderCta: 'Pre-Order',
       continueBtn: 'CONTINUE',
       readMore: 'Read more...',
       showLess: 'Show less',
@@ -340,7 +352,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       basePattern: 'Base pattern:',
       tailoringDone: 'Done',
       tailoringReset: 'Reset',
-      cuffMonogramLabel: 'Optional Cuff Monogram (max 4 initials)',
+      cuffMonogramLabel: 'Optional Cuff Monogram (max 5 letters)',
       cuffMonogramPlaceholder: 'e.g. M.N.',
       customerReviews: 'Customer reviews',
       verifiedReviewsTitle: 'Verified Customer Reviews',
@@ -411,6 +423,11 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       b2bGroupHint: 'Corporate MOQ order — routed to the B2B order portal',
       b2bBadge: 'B2B',
       mixedCartNote: 'Your bag has retail and B2B items. Checkout each group separately so they reach the right destination.',
+      mixedDeliveryNote:
+        'This bag includes in-stock shirts (7-day delivery) and pre-order shirts (14-day delivery). Delivery timing is shown on each shirt.',
+      deliveryDays7: 'DHL Express · 7 days',
+      deliveryDays14: 'DHL Express · 14 days',
+      preorderBadge: 'Pre-Order',
       checkoutRetailCta: 'Checkout Retail Items',
       checkoutB2bCta: 'Checkout B2B Group Order',
       b2bCheckoutTitle: 'B2B Group Order Checkout',
@@ -672,6 +689,10 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       selectSize: 'Størrelse',
       chooseFitAndSizeTitle: 'Velg passform og størrelse',
       chooseFitSizeHint: 'Velg passform + størrelse',
+      chooseFitPrompt: 'Velg',
+      deliveryInStock: 'Hjemlevering med DHL Express (7 dager)',
+      deliveryPreorder: 'Hjemlevering med DHL Express (14 dager) · Forhåndsbestilling',
+      preorderCta: 'Forhåndsbestill',
       continueBtn: 'FORTSETT',
       readMore: 'Les mer...',
       showLess: 'Vis mindre',
@@ -696,7 +717,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       basePattern: 'Grunnmønster:',
       tailoringDone: 'Ferdig',
       tailoringReset: 'Nullstill',
-      cuffMonogramLabel: 'Valgfri mansjettmonogram (maks 4 bokstaver)',
+      cuffMonogramLabel: 'Valgfri mansjettmonogram (maks 5 bokstaver)',
       cuffMonogramPlaceholder: 'f.eks. M.N.',
       customerReviews: 'Kundeanmeldelser',
       verifiedReviewsTitle: 'Verifiserte kundeanmeldelser',
@@ -767,6 +788,11 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       b2bGroupHint: 'Bedriftsordre med MOQ — sendes til B2B-ordreportalen',
       b2bBadge: 'B2B',
       mixedCartNote: 'Handleposen har både detalj- og B2B-varer. Fullfør hver gruppe separat slik at de går til riktig sted.',
+      mixedDeliveryNote:
+        'Handleposen har både skjorter på lager (7 dagers levering) og forhåndsbestilte skjorter (14 dagers levering). Leveringstid vises på hver skjorte.',
+      deliveryDays7: 'DHL Express · 7 dager',
+      deliveryDays14: 'DHL Express · 14 dager',
+      preorderBadge: 'Forhåndsbestilling',
       checkoutRetailCta: 'Checkout detaljvarer',
       checkoutB2bCta: 'Checkout B2B gruppeordre',
       b2bCheckoutTitle: 'Checkout for B2B gruppeordre',
@@ -1001,6 +1027,10 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       selectSize: 'Taglia',
       chooseFitAndSizeTitle: 'Scegli vestibilità e taglia',
       chooseFitSizeHint: 'Scegli vestibilità + taglia',
+      chooseFitPrompt: 'Scegli',
+      deliveryInStock: 'Consegna a domicilio con DHL Express (7 giorni)',
+      deliveryPreorder: 'Consegna a domicilio con DHL Express (14 giorni) · Pre-ordine',
+      preorderCta: 'Pre-ordine',
       continueBtn: 'CONTINUA',
       readMore: 'Leggi di più...',
       showLess: 'Mostra meno',
@@ -1025,7 +1055,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       basePattern: 'Modello base:',
       tailoringDone: 'Fine',
       tailoringReset: 'Reimposta',
-      cuffMonogramLabel: 'Monogramma polsino (max 4 iniziali)',
+      cuffMonogramLabel: 'Monogramma polsino (max 5 lettere)',
       cuffMonogramPlaceholder: 'es. M.N.',
       customerReviews: 'Recensioni clienti',
       verifiedReviewsTitle: 'Recensioni verificate',
@@ -1096,6 +1126,11 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       b2bGroupHint: 'Ordine aziendale MOQ — inviato al portale ordini B2B',
       b2bBadge: 'B2B',
       mixedCartNote: 'La borsa contiene articoli retail e B2B. Completa il checkout di ogni gruppo separatamente.',
+      mixedDeliveryNote:
+        'La borsa include camicie disponibili (consegna in 7 giorni) e camicie in pre-ordine (consegna in 14 giorni). I tempi sono indicati su ogni camicia.',
+      deliveryDays7: 'DHL Express · 7 giorni',
+      deliveryDays14: 'DHL Express · 14 giorni',
+      preorderBadge: 'Pre-ordine',
       checkoutRetailCta: 'Checkout articoli retail',
       checkoutB2bCta: 'Checkout ordine gruppo B2B',
       b2bCheckoutTitle: 'Checkout ordine gruppo B2B',
@@ -1298,6 +1333,10 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       selectSize: 'Cỡ cổ / Size',
       chooseFitAndSizeTitle: 'Chọn phom dáng & kích cỡ',
       chooseFitSizeHint: 'Chọn phom + kích cỡ',
+      chooseFitPrompt: 'Chọn',
+      deliveryInStock: 'Giao hàng tận nhà với DHL Express (7 ngày)',
+      deliveryPreorder: 'Giao hàng tận nhà với DHL Express (14 ngày) · Đặt trước',
+      preorderCta: 'Đặt trước',
       continueBtn: 'TIẾP TỤC',
       readMore: 'Xem thêm...',
       showLess: 'Thu gọn',
@@ -1322,7 +1361,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       basePattern: 'Kiểu gốc:',
       tailoringDone: 'Xong',
       tailoringReset: 'Đặt lại',
-      cuffMonogramLabel: 'Thêu chữ cái măng sét (tối đa 4 ký tự)',
+      cuffMonogramLabel: 'Thêu chữ cái măng sét (tối đa 5 ký tự)',
       cuffMonogramPlaceholder: 'vd. M.N.',
       customerReviews: 'Đánh giá khách hàng',
       verifiedReviewsTitle: 'Đánh giá đã xác minh',
@@ -1393,6 +1432,11 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       b2bGroupHint: 'Đơn doanh nghiệp MOQ — chuyển tới cổng đơn hàng B2B',
       b2bBadge: 'B2B',
       mixedCartNote: 'Giỏ hàng có cả sản phẩm bán lẻ và B2B. Thanh toán từng nhóm riêng để đến đúng đích.',
+      mixedDeliveryNote:
+        'Giỏ hàng gồm áo sẵn kho (giao 7 ngày) và áo đặt trước (giao 14 ngày). Thời gian giao được ghi trên từng áo.',
+      deliveryDays7: 'DHL Express · 7 ngày',
+      deliveryDays14: 'DHL Express · 14 ngày',
+      preorderBadge: 'Đặt trước',
       checkoutRetailCta: 'Thanh toán đơn bán lẻ',
       checkoutB2bCta: 'Thanh toán đơn nhóm B2B',
       b2bCheckoutTitle: 'Thanh toán đơn nhóm B2B',

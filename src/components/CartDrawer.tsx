@@ -6,6 +6,7 @@ import {
   calculateBulkPurchaseDiscount,
   DEFAULT_BULK_DISCOUNT_SETTINGS,
   formatRegionalPrice,
+  isLinePreorder,
 } from '../utils/commerce.ts';
 
 export function resolveCartChannel(item: CartItem): CartChannel {
@@ -81,6 +82,11 @@ function CartLine({
                 </span>
               )}
               <div className="text-xs font-medium uppercase leading-snug">{item.title}</div>
+              {isLinePreorder(item.stockQty, item.quantity) && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm bg-[#142B4E] text-white text-[9px] font-semibold uppercase tracking-wider">
+                  {copy.checkout.preorderBadge}
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -99,6 +105,11 @@ function CartLine({
           </div>
           <div>
             Collar: {item.tailoring.collar} · Cuff: {item.tailoring.cuff}
+          </div>
+          <div className="text-[#142B4E]">
+            {isLinePreorder(item.stockQty, item.quantity)
+              ? copy.checkout.deliveryDays14
+              : copy.checkout.deliveryDays7}
           </div>
         </div>
 
@@ -195,6 +206,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const hasRetail = retailItems.length > 0;
   const hasB2B = b2bItems.length > 0;
   const isMixed = hasRetail && hasB2B;
+  const hasMixedDelivery =
+    retailItems.some((item) => isLinePreorder(item.stockQty, item.quantity)) &&
+    retailItems.some((item) => !isLinePreorder(item.stockQty, item.quantity));
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -269,6 +283,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               {isMixed && (
                 <div className="px-3 py-2.5 border border-amber-200 bg-amber-50 text-[11px] text-amber-900 leading-relaxed">
                   {copy.checkout.mixedCartNote}
+                </div>
+              )}
+              {hasMixedDelivery && (
+                <div className="px-3 py-2.5 border border-[#142B4E]/20 bg-[#F4F7FB] text-[11px] text-[#142B4E] leading-relaxed">
+                  {copy.checkout.mixedDeliveryNote}
                 </div>
               )}
 
