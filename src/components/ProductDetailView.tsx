@@ -578,14 +578,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   return (
     <main className="pt-16 pb-36 lg:pb-32 max-w-[1920px] mx-auto px-0 md:pr-6 lg:pr-10">
-      <PdpCategoryBar
-        categories={categories}
-        product={product}
-        region={region}
-        copy={copy}
-        onSelectCategory={onSelectCategory}
-        onNavigateB2B={onNavigateB2B}
-      />
+      <div className="md:-mr-6 lg:-mr-10">
+        <PdpCategoryBar
+          categories={categories}
+          product={product}
+          region={region}
+          copy={copy}
+          onSelectCategory={onSelectCategory}
+          onNavigateB2B={onNavigateB2B}
+        />
+      </div>
       {/* Compact Shipping & Regional Warehouse Notice Bar */}
       <div className="px-4 md:px-6 py-1.5 md:py-2 border-b border-black/10 flex items-center justify-between gap-2 text-[11px] md:text-xs text-neutral-600 mb-2 md:mb-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -1084,12 +1086,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <span className="text-red-600 mr-1">*</span>
                   {copy.pdp.fitAndSizeRequired.replace('* ', '')}
                 </span>
-                <div
-                  className="text-[14px] text-[#666666] mt-0.5"
-                  style={{ fontFamily: 'Figtree, serif' }}
-                >
-                  {fitSizeChosen ? `${fit.toUpperCase()} · ${size}` : copy.pdp.chooseFitPrompt}
-                </div>
+                {fitSizeChosen ? (
+                  <div
+                    className="text-[14px] text-[#666666] mt-0.5"
+                    style={{ fontFamily: 'Figtree, serif' }}
+                  >
+                    {`${fit.toUpperCase()} · ${size}`}
+                  </div>
+                ) : null}
               </div>
               <ChevronRight className="w-4 h-4 text-neutral-500" />
             </button>
@@ -1816,7 +1820,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   {product.title}
                 </div>
                 <div className="text-[11px] font-mono-tabular text-neutral-500">
-                  {fitSizeChosen ? `${fit} · ${size}` : copy.pdp.chooseFitPrompt} · {collar} · {cuff}
+                  {fitSizeChosen ? `${fit} · ${size}` : copy.pdp.fitAndSizeRequired.replace('* ', '')} · {collar} · {cuff}
                   {isPreorder ? ` · ${copy.checkout.preorderBadge}` : ''}
                 </div>
               </div>
