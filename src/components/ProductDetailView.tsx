@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Building2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -10,7 +9,6 @@ import {
   Heart,
   Ruler,
   ShieldCheck,
-  ShoppingBag,
   Star,
   X,
   ZoomIn,
@@ -566,8 +564,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       <div className="px-4 md:px-6 py-1.5 md:py-2 border-b border-black/10 flex items-center justify-between gap-2 text-[11px] md:text-xs text-neutral-600 mb-2 md:mb-3">
         <div className="flex items-center gap-3 min-w-0">
           <span className="truncate">{copy.pdp.freeShippingBanner}</span>
-          <span className="hidden sm:inline text-neutral-300">·</span>
-          <span className="hidden sm:inline font-medium text-neutral-700">{region.dhl_eta_days}</span>
         </div>
           <span className="hidden sm:inline text-[11px] font-mono-tabular text-neutral-500 shrink-0">
           {copy.pdp.skuLabel} {variantInfo.variantSku} · {product.warehouse_location}
@@ -837,7 +833,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 type="button"
                 className="py-1.5 px-2.5 bg-[#142B4E] text-white font-semibold uppercase tracking-wider rounded-md flex items-center justify-center gap-1.5 cursor-default"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
                 <span>{copy.pdp.b2cRetailOnePc}</span>
               </button>
               <button
@@ -845,7 +840,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 onClick={() => onSwitchToB2B(product)}
                 className="py-1.5 px-2.5 text-[#142B4E] hover:bg-white font-semibold uppercase tracking-wider rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Building2 className="w-3.5 h-3.5" />
                 <span>{copy.pdp.b2bCorporateMoq20}</span>
               </button>
             </div>
@@ -1021,7 +1015,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             >
               {descExpanded ? copy.pdp.showLess : copy.pdp.readMore}
             </button>
-            <div className="text-[12px] text-neutral-500 mt-1">{product.delivery_note}</div>
           </div>
 
           {/* Return Form & Size Guide Pill Buttons */}
@@ -1814,7 +1807,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   onClick={() => onSwitchToB2B(product)}
                   className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E]/5 text-[11px] uppercase tracking-wider font-medium cursor-pointer"
                 >
-                  <Building2 className="w-3.5 h-3.5" />
                   <span>{copy.pdp.b2bQuoteCta}</span>
                 </button>
               )}

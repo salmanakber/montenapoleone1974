@@ -3,10 +3,7 @@ import { ChevronLeft, ChevronRight, Heart, Star } from 'lucide-react';
 import type { Product, RegionCode } from '../types.ts';
 import { TRANSLATIONS } from '../i18n/translations.ts';
 import { evaluateStockState, formatRegionalPrice } from '../utils/commerce.ts';
-import {
-  resolveFilledGalleryMedia,
-  resolveListingImage,
-} from '../utils/productGallery.ts';
+import { resolveCatalogHoverImages, resolveListingImage } from '../utils/productGallery.ts';
 
 interface ProductHoverCardProps {
   product: Product;
@@ -30,11 +27,11 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
   onToggleWishlist,
 }) => {
   const catalogCopy = TRANSLATIONS[regionCode].catalog;
-  const filled = resolveFilledGalleryMedia(product);
   const listing = resolveListingImage(product);
+  const hoverImages = resolveCatalogHoverImages(product);
   const images =
-    filled.length > 0
-      ? [listing, ...filled.filter((u) => u !== listing)].filter(Boolean)
+    hoverImages.length > 0
+      ? hoverImages
       : [listing || product.primary_image].filter(Boolean);
 
   const [activeIndex, setActiveIndex] = useState(0);
@@ -44,16 +41,6 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
   const currentImg = images[activeIndex] || listing || product.primary_image;
   const totalFrames = Math.max(1, images.length);
   const progressPct = ((activeIndex + 1) / totalFrames) * 100;
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (images.length <= 1) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
-    const idx = Math.min(images.length - 1, Math.floor((relX / rect.width) * images.length));
-    if (idx !== activeIndex) {
-      setActiveIndex(idx);
-    }
-  };
 
   return (
     <article
@@ -71,7 +58,6 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
     >
       <div
         className="relative aspect-[4/5] w-full bg-[#E6E6E6] overflow-hidden"
-        onMouseMove={handleMouseMove}
       >
         {/* Top-Left Stock Count or Pre-order Pill (Hidden on B2B price-free grid if desired, or shown cleanly) */}
         {!hidePrice && (

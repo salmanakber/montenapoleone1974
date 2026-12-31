@@ -290,7 +290,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       topSeller: 'Top seller',
     },
     pdp: {
-      freeShippingBanner: 'Free DHL shipping on qualifying orders · Worldwide dispatch',
+      freeShippingBanner:
+        'Home delivery with DHL Express (7 days, or 14 days if the shirt is not in stock)',
       backToCatalog: 'Back to catalog',
       available: 'Available',
       preorder: 'Available for Pre-order',
@@ -645,7 +646,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       topSeller: 'Bestselger',
     },
     pdp: {
-      freeShippingBanner: 'Gratis frakt over 2 500 kr · Hjemlevering med DHL Express',
+      freeShippingBanner:
+        'Hjemlevering med DHL Express (7 dager, eller 14 dager hvis skjorten ikke er på lager)',
       backToCatalog: 'Tilbake til oversikt',
       available: 'Tilgjengelig',
       preorder: 'Forhåndsbestilling',
@@ -973,7 +975,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       topSeller: 'Più venduto',
     },
     pdp: {
-      freeShippingBanner: 'Spedizione DHL gratuita oltre €200 · Spedizione dall’Atelier di Treviso',
+      freeShippingBanner:
+        'Consegna a domicilio con DHL Express (7 giorni, oppure 14 giorni se la camicia non è disponibile)',
       backToCatalog: 'Torna al catalogo',
       available: 'Disponibile',
       preorder: 'Disponibile in Pre-ordine',
@@ -1269,7 +1272,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       topSeller: 'Top bán chạy',
     },
     pdp: {
-      freeShippingBanner: 'Miễn phí vận chuyển DHL cho đơn từ 5.000.000 ₫ · Kho TP.HCM & Treviso',
+      freeShippingBanner:
+        'Giao hàng tận nhà với DHL Express (7 ngày, hoặc 14 ngày nếu áo chưa có sẵn)',
       backToCatalog: 'Quay lại danh mục',
       available: 'Sẵn kho',
       preorder: 'Đặt may trước (Pre-order)',

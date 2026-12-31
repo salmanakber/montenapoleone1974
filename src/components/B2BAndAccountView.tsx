@@ -772,14 +772,12 @@ export const B2BView: React.FC<B2BViewProps> = ({
                     onClick={() => onSwitchToB2C(activeProduct.slug)}
                     className="py-1 px-2.5 text-[#142B4E] hover:bg-white font-semibold uppercase tracking-wider rounded-md inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    <ShoppingBag className="w-3 h-3" />
                     <span>{copy.pdp.b2cRetailShort}</span>
                   </button>
                   <button
                     type="button"
                     className="py-1 px-2.5 bg-[#142B4E] text-white font-semibold uppercase tracking-wider rounded-md inline-flex items-center justify-center gap-1 cursor-default"
                   >
-                    <Building2 className="w-3 h-3" />
                     <span>{copy.pdp.b2bMoq20Short}</span>
                   </button>
                 </div>

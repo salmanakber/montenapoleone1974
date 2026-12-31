@@ -297,3 +297,21 @@ export function resolveFilledGalleryMedia(product: {
   if (filled.length > 0) return filled;
   return [product.primary_image, product.secondary_image].filter(Boolean) as string[];
 }
+
+/** Catalog cards show the listing photo plus one hover photo only. */
+export const CATALOG_HOVER_IMAGE_LIMIT = 2;
+
+export function resolveCatalogHoverImages(product: {
+  gallery?: string[] | null;
+  primary_image?: string;
+  secondary_image?: string;
+  listing_slot_index?: number | null;
+  gallery_slot_visible?: boolean[] | null;
+}): string[] {
+  const listing = resolveListingImage(product);
+  const filled = resolveFilledGalleryMedia(product).filter(
+    (url) => url && !isProductVideoUrl(url)
+  );
+  const ordered = [listing, ...filled.filter((url) => url !== listing)].filter(Boolean);
+  return [...new Set(ordered)].slice(0, CATALOG_HOVER_IMAGE_LIMIT);
+}
