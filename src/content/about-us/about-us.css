@@ -1,0 +1,367 @@
+/**
+ * Monte Napoleone — About Us ([mont_about_us])
+ * Scoped under .mont-about
+ */
+
+.mont-about {
+  --ink: #333333;
+  --bg: #ffffff;
+  --muted: #8c8c8c;
+  --accent: #666666;
+  --line: rgba(0, 0, 0, 0.1);
+  --img: #e5e5e5;
+
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Figtree", sans-serif;
+  font-weight: 300;
+  line-height: 1.75;
+  font-size: 17px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.mont-about,
+.mont-about * {
+  box-sizing: border-box;
+}
+
+.mont-about .mont-about__wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+/* —— Sections —— */
+.mont-about section {
+  padding: 40px 0;
+  border-top: 1px solid var(--line);
+}
+
+.mont-about .mont-about__wrap > section:first-child {
+  border-top: none;
+}
+
+.mont-about .mont-about__eyebrow {
+  font-size: 12.5px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 18px;
+  font-weight: 400;
+}
+
+.mont-about h1,
+.mont-about h2 {
+  font-family: "Figtree", sans-serif;
+  font-weight: 300;
+  letter-spacing: -0.3px;
+  margin-bottom: 24px;
+  color: var(--ink);
+}
+
+.mont-about h1 {
+  font-size: 34px;
+}
+
+.mont-about h2 {
+  font-size: 26px;
+  line-height: 1.35;
+  max-width: 600px;
+  font-weight: 400;
+}
+
+.mont-about p {
+  margin-bottom: 8px;
+  color: #555555;
+  max-width: 640px;
+  font-weight: 300;
+}
+
+.mont-about p:last-child {
+  margin-bottom: 0;
+}
+
+.mont-about strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.mont-about blockquote {
+  font-family: "Figtree", sans-serif;
+  font-weight: 300;
+  font-style: italic;
+  font-size: 22px;
+  line-height: 1.55;
+  color: var(--ink);
+  padding-left: 22px;
+  border-left: 1px solid var(--muted);
+  max-width: 560px;
+  margin: 18px 0 0;
+}
+
+/* —— Tradition rows —— */
+.mont-about .mont-about__trad-row {
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  gap: 32px;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+
+.mont-about .mont-about__trad-row:last-of-type {
+  border-bottom: none;
+}
+
+.mont-about .mont-about__trad-name {
+  font-family: "Figtree", sans-serif;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.mont-about .mont-about__trad-desc {
+  color: #555555;
+  font-size: 15.5px;
+  line-height: 1.65;
+  font-weight: 300;
+}
+
+/* —— Media slots —— */
+.mont-about .mont-about__media {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--img);
+  position: relative;
+  display: block;
+}
+
+.mont-about .mont-about__media img,
+.mont-about .mont-about__media video {
+  width: 100%;
+  height: auto;
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+
+/* Hero (slot 1) */
+.mont-about .mont-about__media--1.hero-image,
+.mont-about .hero-image {
+  width: 100%;
+  height: auto;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mont-about .hero-image img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Center media / video (slot 2) — full bleed */
+.mont-about .mont-about__media--2.mont-about__media--center,
+.mont-about .mont-about__media--2.third-image,
+.mont-about .third-image {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  min-height: 280px;
+}
+
+.mont-about .mont-about__media--2 video,
+.mont-about .third-image video {
+  object-fit: cover;
+  width: 100%;
+  height: auto;
+  display: block;
+  min-height: 280px;
+  aspect-ratio: 16 / 9;
+}
+
+.mont-about .mont-about__media--2 img,
+.mont-about .third-image img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+  min-height: 280px;
+}
+
+/* Traditions image (slot 3) — sibling of wrap, same full width as hero/center */
+.mont-about .mont-about__media--3.traditions-image,
+.mont-about .traditions-image {
+  width: 100%;
+  margin: 0;
+  min-height: 280px;
+}
+
+.mont-about .traditions-image img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+}
+
+/* Placeholder when shortcode marks data-empty="1" */
+.mont-about .mont-about__media::before {
+  content: "Replace media";
+  font-family: "Figtree", sans-serif;
+  font-weight: 300;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(0, 0, 0, 0.35);
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.mont-about .mont-about__media[data-empty="1"] {
+  min-height: 280px;
+}
+
+.mont-about .mont-about__media[data-empty="1"]::before {
+  display: flex;
+}
+
+.mont-about .mont-about__media[data-empty="1"] img,
+.mont-about .mont-about__media[data-empty="1"] video {
+  opacity: 0;
+  min-height: 280px;
+  object-fit: cover;
+}
+
+/* —— Commitment scroll grid —— */
+.mont-about .mont-about__scroll-section {
+  padding: 64px 0 56px;
+  border-top: none;
+  width: 100%;
+  margin: 0;
+  position: relative;
+}
+
+.mont-about .mont-about__scroll-section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(100% - 64px);
+  max-width: 656px;
+  height: 1px;
+  background: var(--line);
+  transform: translateX(-50%);
+}
+
+.mont-about .mont-about__scroll-heading {
+  max-width: 720px;
+  margin: 0 auto 32px;
+  padding: 0 32px;
+}
+
+.mont-about .mont-about__scroll-heading h2 {
+  margin-bottom: 0;
+}
+
+.mont-about .mont-about__scroll-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 4px 32px 20px;
+  overflow: visible;
+}
+
+.mont-about .mont-about__scroll-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 28px 24px;
+  background: #fcfcfc;
+}
+
+.mont-about .mont-about__scroll-card h3 {
+  font-family: "Figtree", sans-serif;
+  font-weight: 400;
+  font-size: 19px;
+  letter-spacing: -0.2px;
+  margin-bottom: 14px;
+  color: var(--ink);
+}
+
+.mont-about .mont-about__scroll-card p {
+  font-size: 15px;
+  max-width: none;
+  margin-bottom: 14px;
+}
+
+.mont-about .mont-about__scroll-card blockquote {
+  font-size: 16px;
+  margin-top: 14px;
+  padding-left: 14px;
+  max-width: none;
+}
+
+/* —— Breakpoints (from source) —— */
+@media (max-width: 900px) {
+  .mont-about .mont-about__scroll-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .mont-about .mont-about__scroll-track {
+    grid-template-columns: 1fr;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .mont-about h1 {
+    font-size: 27px;
+  }
+
+  .mont-about h2 {
+    font-size: 21px;
+  }
+
+  .mont-about .mont-about__trad-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 18px 0;
+  }
+
+  .mont-about .mont-about__media--1.hero-image,
+  .mont-about .mont-about__media--2,
+  .mont-about .mont-about__media[data-empty="1"] {
+    min-height: 180px;
+  }
+
+  .mont-about .mont-about__media--2 video,
+  .mont-about .third-image video,
+  .mont-about .mont-about__media--2 img,
+  .mont-about .third-image img {
+    min-height: 180px;
+  }
+}
+
+@media print {
+  .mont-about .mont-about__scroll-track {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  .mont-about .mont-about__scroll-section {
+    page-break-inside: avoid;
+  }
+}
