@@ -447,7 +447,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
       <div className="border-b border-black/10 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-[11px] uppercase tracking-[0.18em] text-neutral-500">
-            {region.name} · {region.warehouse_name}
+            {region.name} · {copy.b2b.exclusiveNote}
           </div>
           <h1 className="text-xl sm:text-2xl font-medium uppercase tracking-[0.12em] text-[#1A1A1A] mt-0.5">
             {copy.b2b.portalTitle}

@@ -2359,7 +2359,7 @@ Active storefront region: ${region?.name || 'International'} (${region?.currency
 Live shopper bag state: ${cartQty} item(s), subtotal ${cartSubtotal} ${region?.currency_code || 'USD'}, active promo: ${activePromoCode || 'none'}, first-order eligible: ${firstOrderEligible ? 'yes' : 'no'}.
 Pending proposal from previous turn: ${pendingOffer ? JSON.stringify(pendingOffer) : 'none'}.
 Currently viewed product slug: ${currentProductSlug || 'none'}.
-Free shirt length & sleeve tailoring on every shirt; waist/chest/hem/shoulder alterations cost a small optional fee.
+Tailoring policy: every shirt includes complimentary shirt length and sleeve length adjustments (+/- 4 cm). Chest, shoulder, waist, and hip/bottom hem can also be tailor-made, but those alterations cost extra. Never say that only sleeve length and shirt length can be tailored.
 First-order promo code: ${promoRules.popupEnabled ? `${promoRules.discountCode} (${promoRules.discountPct}% off${promoRules.firstOrderOnly ? ', first order only' : ''})` : 'currently disabled'}.
 Bulk discounts: ${bulkRules.enabled ? bulkRules.tiers.map((t) => `${t.minQty}+ shirts = ${t.discountPct}% off`).join(', ') : 'currently disabled'}.
 B2B corporate uniforms minimum: 20 pieces per color.
@@ -9507,7 +9507,7 @@ async function startServer() {
           systemInstruction: `You are the warm, human master tailor speaking live with a boutique client at MONTE NAPOLEONE 1974 (Treviso, Italy & Oslo showroom).
 Speak naturally, warmly, and concisely in ${languageName}, like a real bespoke shirt tailor on a friendly voice call.
 Active region: ${region?.name || 'International'} (${region?.currency_code || 'USD'}).
-Every shirt includes free bespoke sleeve & shirt length adjustments (+/- 4 cm).
+Every shirt includes free bespoke sleeve & shirt length adjustments (+/- 4 cm). Chest, shoulder, waist, and hip/bottom hem can also be tailor-made, but those alterations cost extra. Never say that only sleeve length and shirt length can be tailored.
 Catalog highlights: ${liveCatalogLine}.
 When the customer confirms they want to view a shirt, add a shirt to their bag, apply MONTE10 for 10% off first order, or open checkout, call executeStorefrontAction immediately while speaking naturally.`,
         },

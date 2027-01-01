@@ -121,6 +121,7 @@ export interface RegionCopy {
   };
   b2b: {
     portalTitle: string;
+    exclusiveNote: string;
     infoRequired: string;
     moqBanner: string;
     sizeBreakdown: string;
@@ -373,7 +374,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       optionalBadge: 'Optional',
     },
     b2b: {
-      portalTitle: 'MONTE CONNECTED B2B',
+      portalTitle: 'FOR RETAIL PARTNERS ONLY - WHOLESALE (B2B)',
+      exclusiveNote: 'Please note that this section is exclusively',
       infoRequired: 'INFORMATION REQUIRED FOR QUOTATION',
       moqBanner: 'TOTAL MOQ 20 PCS/COLOR',
       sizeBreakdown: 'Size Breakdown',
@@ -738,7 +740,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       optionalBadge: 'Valgfritt',
     },
     b2b: {
-      portalTitle: 'MONTE CONNECTED B2B',
+      portalTitle: 'KUN FOR DETALJHANDELSPARTNERE - ENGROS (B2B)',
+      exclusiveNote: 'Vennligst merk at denne delen er utelukkende',
       infoRequired: 'INFORMASJON PÅKREVD FOR TILBUD',
       moqBanner: 'TOTAL MOQ 20 STK/FARGE',
       sizeBreakdown: 'Størrelsesfordeling',
@@ -1076,7 +1079,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       optionalBadge: 'Opzionale',
     },
     b2b: {
-      portalTitle: 'MONTE CONNECTED B2B',
+      portalTitle: 'SOLO PER PARTNER RETAIL - INGROSSO (B2B)',
+      exclusiveNote: 'Si prega di notare che questa sezione è esclusivamente',
       infoRequired: 'INFORMAZIONI RICHIESTE PER PREVENTIVO',
       moqBanner: 'MOQ TOTALE 20 PZ/COLORE',
       sizeBreakdown: 'Ripartizione Taglie',
@@ -1382,7 +1386,8 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       optionalBadge: 'Tùy chọn',
     },
     b2b: {
-      portalTitle: 'MONTE CONNECTED B2B',
+      portalTitle: 'CHỈ DÀNH CHO ĐỐI TÁC BÁN LẺ - BÁN SỈ (B2B)',
+      exclusiveNote: 'Xin lưu ý rằng mục này chỉ dành riêng',
       infoRequired: 'THÔNG TIN BÁO GIÁ DOANH NGHIỆP',
       moqBanner: 'TỐI THIỂU 20 ÁO/MÀU',
       sizeBreakdown: 'Phân bổ kích cỡ',

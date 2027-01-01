@@ -48,6 +48,8 @@ const YES_PATTERNS =
   /^(yes|yep|yeah|sure|ok|okay|please|add|add it|add to bag|add to cart|take it|sounds good|go ahead|do it|apply|apply it|ja|legg til|gjerne|sì|si|aggiungi|certo|va bene|có|ok|thêm vào giỏ|áp dụng|mua)\b/i;
 
 const CHECKOUT_PATTERNS = /\b(checkout|pay|payment|order now|complete order|kasse|betal|cassa|thanh toán)\b/i;
+const TAILORING_PATTERNS =
+  /\b(tailor|tailoring|tailor-made|alter|alteration|made[- ]to[- ]measure|sleeve|shirt length|chest|shoulder|hip|waist|bottom hem|skredder|ermelengde|skjorte.?lengde|bryst|skulder|hofte|midje|sartoria|manica|petto|spalla|anca|may đo|tay áo|ngực|hông)\b/i;
 const DISCOUNT_WORDS = /\b(discount|promo|coupon|offer|10%|first order|bulk|code|rabatt|sconto|giảm giá|mã)\b/i;
 
 export function isAffirmativeConfirmation(text: string): boolean {
@@ -275,7 +277,21 @@ export function evaluateStorefrontAgentTurn(input: AgentConversationTurnInput): 
     };
   }
 
-  // 3. Explicit page routing intents (About, B2B, Region)
+  // 3. Tailoring questions: complimentary length/sleeves, paid chest/shoulder/hip
+  if (TAILORING_PATTERNS.test(lower)) {
+    return {
+      reply:
+        'Yes. Every shirt includes complimentary shirt length and sleeve length adjustments. Chest, shoulder, waist and hip/bottom hem can also be tailor-made, but those alterations cost extra. You can set them on the product page under Tailoring.',
+      recommendedSlugs: input.currentProductSlug ? [input.currentProductSlug] : [],
+      agentAction: input.currentProductSlug
+        ? { type: 'open_product', productSlug: input.currentProductSlug }
+        : null,
+      pendingOffer: null,
+      suggestedReplies: ['Show linen shirts', 'Check discounts'],
+    };
+  }
+
+  // 4. Explicit page routing intents (About, B2B, Region)
   if (/\b(b2b|wholesale|corporate|company|uniform|embroidery|moq|bedrift)\b/i.test(lower)) {
     return {
       reply:
@@ -327,7 +343,7 @@ export function evaluateStorefrontAgentTurn(input: AgentConversationTurnInput): 
     };
   }
 
-  // 4. Category or Product Matching + "Do you like this?" proposal flow
+  // 5. Category or Product Matching + "Do you like this?" proposal flow
   const categoryKeywords: Array<{ slug: string; regex: RegExp }> = [
     { slug: 'linen', regex: /\b(linen|summer|beach|breathable|lino|lin|vải lanh)\b/i },
     { slug: 'business', regex: /\b(business|formal|office|poplin|dress shirt|twill|2-ply)\b/i },
@@ -413,7 +429,7 @@ export function evaluateStorefrontAgentTurn(input: AgentConversationTurnInput): 
       reply: `Here is ${topProduct.title} (${topProduct.fabric_spec}) at ${formatRegionalPrice(
         topProduct.price,
         input.regionCode
-      )} with complimentary sleeve & shirt length tailoring. Do you like this shirt? Say "yes" and I’ll add ${reqSize} (${reqFit}) directly to your bag.`,
+      )} with complimentary sleeve & shirt length tailoring. Chest, shoulder and hip can also be tailor-made for an extra fee. Do you like this shirt? Say "yes" and I’ll add ${reqSize} (${reqFit}) directly to your bag.`,
       recommendedSlugs: chosen.map((c) => c.slug),
       agentAction: {
         type: 'open_product',
