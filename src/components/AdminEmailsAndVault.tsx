@@ -27,6 +27,15 @@ export const EmailsResendPanel: React.FC<{
     configured: false,
     label: 'Resend Transactional Email',
   });
+  const [resendStatus, setResendStatus] = useState<{
+    configured: boolean;
+    canSend: boolean;
+    domain: string | null;
+    domainStatus: string | null;
+    message: string;
+    missingRecords: Array<{ type: string; name: string; value: string; status: string }>;
+  } | null>(null);
+  const [verifyingDomain, setVerifyingDomain] = useState(false);
   const [testTo, setTestTo] = useState('');
   const [testRegion, setTestRegion] = useState<RegionCode>('no');
   const [testType, setTestType] = useState<'order_confirmation' | 'shipping_tracking' | 'review_request'>(
@@ -58,6 +67,7 @@ export const EmailsResendPanel: React.FC<{
       const data = await res.json();
       if (Array.isArray(data.emails)) setEmails(data.emails);
       if (data.resend) setResendInfo(data.resend);
+      if (data.resendStatus) setResendStatus(data.resendStatus);
       const nextTotal = Number(data.total);
       const nextTotalPages = Number(data.totalPages);
       const nextPage = Number(data.page);
@@ -143,8 +153,11 @@ export const EmailsResendPanel: React.FC<{
       });
       const data = await res.json();
       if (res.ok && data.emailLog) {
+        const detail = data.emailLog.errorMessage ? ` — ${data.emailLog.errorMessage}` : '';
         setFeedback(
-          `Dispatched ${testType.replace('_', ' ')} (${testRegion.toUpperCase()}) -> Status: ${data.emailLog.status}`
+          data.emailLog.status === 'sent'
+            ? `Dispatched ${testType.replace('_', ' ')} (${testRegion.toUpperCase()}).`
+            : `Test ${testType.replace('_', ' ')} (${testRegion.toUpperCase()}) ${data.emailLog.status}${detail}`
         );
         setEmailPage(1);
         if (emailPage === 1) await loadEmails();
@@ -153,6 +166,24 @@ export const EmailsResendPanel: React.FC<{
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleVerifyDomain = async () => {
+    setVerifyingDomain(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/emails/resend-domain-verify', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json();
+      if (data.resendStatus) setResendStatus(data.resendStatus);
+      setFeedback(data.resendStatus?.message || data.error || 'Could not verify the Resend domain.');
+    } catch {
+      setFeedback('Network error while verifying the Resend domain.');
+    } finally {
+      setVerifyingDomain(false);
     }
   };
 
@@ -212,14 +243,44 @@ export const EmailsResendPanel: React.FC<{
         </div>
         <span
           className={`px-3 py-1.5 border font-semibold uppercase text-[11px] ${
-            resendInfo.configured
+            resendStatus?.canSend
               ? 'bg-[#4F8A47]/15 border-[#4F8A47]/40 text-[#2E5D28]'
+              : resendInfo.configured
+              ? 'bg-red-50 border-red-200 text-red-800'
               : 'bg-amber-50 border-amber-200 text-amber-800'
           }`}
         >
-          {resendInfo.configured ? 'Resend API Key Live' : 'Sandbox Preview Mode (Add RESEND_API_KEY in API Vault)'}
+          {resendStatus?.canSend
+            ? 'Resend Domain Verified'
+            : resendInfo.configured
+            ? 'Resend Key Saved · Domain Not Verified'
+            : 'Sandbox Preview Mode (Add RESEND_API_KEY in API Vault)'}
         </span>
       </div>
+
+      {resendStatus && resendStatus.configured && !resendStatus.canSend && (
+        <div className="p-4 border border-red-200 bg-red-50 text-red-900 space-y-2">
+          <div className="font-semibold uppercase tracking-wide text-[11px]">Email sending is blocked</div>
+          <p>{resendStatus.message}</p>
+          {resendStatus.missingRecords.length > 0 && (
+            <div className="bg-white border border-red-100 p-3 space-y-1 font-mono-tabular text-[11px] text-[#1A1A1A]">
+              {resendStatus.missingRecords.map((record) => (
+                <div key={`${record.type}-${record.name}`}>
+                  {record.type} {record.name} → {record.value}
+                </div>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={verifyingDomain}
+            onClick={handleVerifyDomain}
+            className="px-3 py-1.5 border border-red-300 bg-white hover:bg-red-50 uppercase tracking-wider text-[11px] cursor-pointer disabled:opacity-40"
+          >
+            {verifyingDomain ? 'Checking DNS...' : 'Verify domain after DNS update'}
+          </button>
+        </div>
+      )}
 
       <section className="border border-neutral-200 bg-white p-5 space-y-4">
         <div>
@@ -355,7 +416,13 @@ export const EmailsResendPanel: React.FC<{
       </form>
 
       {feedback && (
-        <div className="p-3 bg-[#F4F8F4] border border-[#4F8A47]/40 text-[#2E5D28] font-medium">
+        <div
+          className={`p-3 border font-medium ${
+            /error|failed|not verified|blocked|missing dns/i.test(feedback)
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-[#F4F8F4] border-[#4F8A47]/40 text-[#2E5D28]'
+          }`}
+        >
           {feedback}
         </div>
       )}
@@ -446,6 +513,9 @@ export const EmailsResendPanel: React.FC<{
                   >
                     {em.status.replace('_', ' ')}
                   </span>
+                  {em.error_message && (
+                    <div className="mt-1 text-[11px] text-red-700 max-w-xs">{em.error_message}</div>
+                  )}
                 </td>
                 <td className="p-3 text-right">
                   <div className="inline-flex items-center justify-end gap-1.5">
@@ -517,6 +587,9 @@ export const EmailsResendPanel: React.FC<{
                 <div className="text-[11px] text-neutral-500">
                   To: {previewEmail.recipient_email} · Region: {previewEmail.region_code.toUpperCase()} · Status: {previewEmail.status}
                 </div>
+                {previewEmail.error_message && (
+                  <div className="text-[11px] text-red-700 mt-1">{previewEmail.error_message}</div>
+                )}
               </div>
               <button
                 type="button"

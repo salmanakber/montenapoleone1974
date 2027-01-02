@@ -626,12 +626,20 @@ export const OrderDetailModal: React.FC<{
         body: JSON.stringify({ templateType }),
       });
       const data = await res.json();
-      if (res.ok) {
+      const status = data.emailLog?.status;
+      const detail = data.emailLog?.errorMessage || data.error;
+      if (res.ok && status === 'sent') {
         setEmailFeedback(
-          `Localized ${templateType.replace('_', ' ')} (${order.region_code.toUpperCase()}) dispatched: ${data.emailLog?.status || 'ok'}.`
+          `Localized ${templateType.replace('_', ' ')} (${order.region_code.toUpperCase()}) dispatched.`
+        );
+      } else if (status === 'sandbox_logged') {
+        setEmailFeedback(
+          `Localized ${templateType.replace('_', ' ')} (${order.region_code.toUpperCase()}) saved locally: ${String(detail || 'Resend is not sending yet').replace(/\.$/, '')}.`
         );
       } else {
-        setEmailFeedback(data.error || 'Could not dispatch email.');
+        setEmailFeedback(
+          `Localized ${templateType.replace('_', ' ')} (${order.region_code.toUpperCase()}) failed: ${String(detail || status || 'Resend error').replace(/\.$/, '')}.`
+        );
       }
     } finally {
       setBusy(false);
@@ -1031,7 +1039,13 @@ export const OrderDetailModal: React.FC<{
         </div>
 
         {emailFeedback && (
-          <div className="p-2.5 bg-[#F6F9F6] border border-[#4F8A47]/40 text-[#2D5728]">
+          <div
+            className={`p-2.5 border ${
+              /failed|error|not verified|not sending/i.test(emailFeedback)
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-[#F6F9F6] border-[#4F8A47]/40 text-[#2D5728]'
+            }`}
+          >
             {emailFeedback}
           </div>
         )}

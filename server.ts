@@ -52,6 +52,7 @@ import {
   getCredentialsMaskedStatus,
   getDhlQuotesForRegion,
   getGatewayConfigurationStatus,
+  getResendSendingStatus,
   finalizeProviderPayment,
   getResolvedSecret,
   initializePaymentSession,
@@ -8868,7 +8869,7 @@ app.delete('/api/admin/categories/:id', requirePermission('manage_settings'), (r
 // MULTI-LANGUAGE RESEND EMAIL LOGS & TEST SENDER
 // ---------------------------------------------------------------------------
 
-app.get('/api/admin/emails', requireStaffOrOwner, (req: AuthedRequest, res) => {
+app.get('/api/admin/emails', requireStaffOrOwner, async (req: AuthedRequest, res) => {
   const user = req.authUser!;
   if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
     res.status(403).json({ error: 'Insufficient permissions to inspect email delivery logs.' });
@@ -8885,6 +8886,7 @@ app.get('/api/admin/emails', requireStaffOrOwner, (req: AuthedRequest, res) => {
   const emails = db
     .prepare('SELECT * FROM email_logs ORDER BY id DESC LIMIT ? OFFSET ?')
     .all(pageSize, (page - 1) * pageSize);
+  const resendStatus = await getResendSendingStatus();
   res.json({
     emails,
     page,
@@ -8892,7 +8894,19 @@ app.get('/api/admin/emails', requireStaffOrOwner, (req: AuthedRequest, res) => {
     total,
     totalPages,
     resend: getGatewayConfigurationStatus().resend,
+    resendStatus,
   });
+});
+
+app.post('/api/admin/emails/resend-domain-verify', requireStaffOrOwner, async (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
+    res.status(403).json({ error: 'Insufficient permissions to verify Resend domain.' });
+    return;
+  }
+  const resendStatus = await getResendSendingStatus({ verifyFirst: true });
+  logAudit(user, 'RESEND_DOMAIN_VERIFY', resendStatus.domain || 'resend', resendStatus.domainStatus || 'unknown');
+  res.json({ ok: resendStatus.canSend, resendStatus });
 });
 
 app.delete('/api/admin/emails/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {

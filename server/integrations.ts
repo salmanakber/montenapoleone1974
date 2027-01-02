@@ -821,6 +821,192 @@ export async function syncSubscriberToMailchimp(params: {
   }
 }
 
+const DEFAULT_RESEND_FROM_EMAIL = 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+
+export type ResendDnsRecordStatus = {
+  record: string;
+  name: string;
+  type: string;
+  value: string;
+  status: string;
+};
+
+export type ResendSendingStatus = {
+  configured: boolean;
+  fromEmail: string;
+  domain: string | null;
+  domainId: string | null;
+  domainStatus: string | null;
+  canSend: boolean;
+  missingRecords: ResendDnsRecordStatus[];
+  message: string;
+};
+
+function getResendFromEmail(): string {
+  return getResolvedSecret('RESEND_FROM_EMAIL') || DEFAULT_RESEND_FROM_EMAIL;
+}
+
+function extractEmailDomain(fromEmail: string): string | null {
+  const angled = fromEmail.match(/<([^>]+)>/);
+  const address = (angled ? angled[1] : fromEmail).trim().toLowerCase();
+  const at = address.lastIndexOf('@');
+  if (at < 0 || at === address.length - 1) return null;
+  return address.slice(at + 1);
+}
+
+function formatMissingResendRecords(records: ResendDnsRecordStatus[]): string {
+  if (records.length === 0) return '';
+  return records
+    .map((record) => `${record.type} ${record.name} → ${record.value}`)
+    .join('; ');
+}
+
+function describeResendSendingStatus(status: Omit<ResendSendingStatus, 'message'>): string {
+  if (!status.configured) {
+    return 'Add RESEND_API_KEY in the API Vault to enable live multi-language email delivery.';
+  }
+  if (status.canSend) {
+    return `Resend can send from ${status.domain || 'the configured domain'}.`;
+  }
+  const missing = formatMissingResendRecords(status.missingRecords);
+  const domainLabel = status.domain || 'the From domain';
+  if (missing) {
+    return `Resend API key is saved, but ${domainLabel} is ${status.domainStatus || 'not verified'}. Add DNS ${missing}, then verify the domain in Resend. Until then order, tracking, and alert emails will fail.`;
+  }
+  return `Resend API key is saved, but ${domainLabel} is ${status.domainStatus || 'not verified'}. Verify the domain at https://resend.com/domains before sending.`;
+}
+
+async function postResendEmail(params: {
+  apiKey: string;
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ status: 'sent' | 'error'; providerId: string | null; errorMessage: string | null }> {
+  try {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: params.from,
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
+      }),
+    });
+    const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
+    if (!resp.ok) {
+      let errorMessage = json.message || `Resend HTTP ${resp.status}`;
+      if (/domain is not verified/i.test(errorMessage)) {
+        const sending = await getResendSendingStatus();
+        const missing = formatMissingResendRecords(sending.missingRecords);
+        if (missing) {
+          errorMessage = `${errorMessage} Missing DNS: ${missing}.`;
+        }
+      }
+      return { status: 'error', providerId: null, errorMessage };
+    }
+    return { status: 'sent', providerId: json.id || null, errorMessage: null };
+  } catch (err) {
+    return {
+      status: 'error',
+      providerId: null,
+      errorMessage: err instanceof Error ? err.message : 'Resend network error',
+    };
+  }
+}
+
+export async function getResendSendingStatus(options?: { verifyFirst?: boolean }): Promise<ResendSendingStatus> {
+  const fromEmail = getResendFromEmail();
+  const domain = extractEmailDomain(fromEmail);
+  const apiKey = getResolvedSecret('RESEND_API_KEY');
+  const empty: Omit<ResendSendingStatus, 'message'> = {
+    configured: Boolean(apiKey),
+    fromEmail,
+    domain,
+    domainId: null,
+    domainStatus: null,
+    canSend: false,
+    missingRecords: [],
+  };
+  if (!apiKey) {
+    return { ...empty, message: describeResendSendingStatus(empty) };
+  }
+
+  try {
+    const listResp = await fetch('https://api.resend.com/domains', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!listResp.ok) {
+      const failed = {
+        ...empty,
+        message: `Resend domain check returned HTTP ${listResp.status}. Check the API key.`,
+      };
+      return failed;
+    }
+    const listJson = (await listResp.json().catch(() => ({}))) as {
+      data?: Array<{ id: string; name: string; status: string }>;
+    };
+    const match =
+      (listJson.data || []).find((item) => item.name.toLowerCase() === (domain || '').toLowerCase()) ||
+      (listJson.data || [])[0] ||
+      null;
+    if (!match) {
+      const missingDomain = {
+        ...empty,
+        message: `Resend API key is valid, but no sending domain is added. Add ${domain || 'montenapoleone1974.com'} at https://resend.com/domains.`,
+      };
+      return missingDomain;
+    }
+
+    if (options?.verifyFirst) {
+      await fetch(`https://api.resend.com/domains/${match.id}/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+      }).catch(() => null);
+    }
+
+    const detailResp = await fetch(`https://api.resend.com/domains/${match.id}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    const detail = (await detailResp.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      status?: string;
+      records?: Array<{ record?: string; name?: string; type?: string; value?: string; status?: string }>;
+    };
+    const records = (detail.records || []).map((record) => ({
+      record: String(record.record || ''),
+      name: String(record.name || ''),
+      type: String(record.type || ''),
+      value: String(record.value || ''),
+      status: String(record.status || ''),
+    }));
+    const missingRecords = records.filter((record) => record.status && record.status !== 'verified');
+    const domainStatus = String(detail.status || match.status || '');
+    const next: Omit<ResendSendingStatus, 'message'> = {
+      configured: true,
+      fromEmail,
+      domain: String(detail.name || match.name || domain || ''),
+      domainId: String(detail.id || match.id),
+      domainStatus,
+      canSend: domainStatus === 'verified',
+      missingRecords,
+    };
+    return { ...next, message: describeResendSendingStatus(next) };
+  } catch (err) {
+    return {
+      ...empty,
+      message: err instanceof Error ? err.message : 'Resend domain check failed',
+    };
+  }
+}
+
 export async function dispatchLocalizedOrderEmail(params: {
   type: OrderEmailTemplateType;
   order: OrderRecord;
@@ -839,8 +1025,7 @@ export async function dispatchLocalizedOrderEmail(params: {
     reviewLinks: params.reviewLinks,
   });
   const apiKey = getResolvedSecret('RESEND_API_KEY');
-  const fromEmail =
-    getResolvedSecret('RESEND_FROM_EMAIL') || 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+  const fromEmail = getResendFromEmail();
   const recipient = params.order.customer_email;
 
   let status: 'sent' | 'sandbox_logged' | 'error' = 'sandbox_logged';
@@ -851,33 +1036,17 @@ export async function dispatchLocalizedOrderEmail(params: {
     status = 'sandbox_logged';
     errorMessage = 'RESEND_API_KEY not configured in Admin API Vault — template rendered & archived locally.';
   } else {
-    try {
-      const resp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [recipient],
-          subject,
-          html,
-          text,
-        }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
-      if (!resp.ok) {
-        status = 'error';
-        errorMessage = json.message || `Resend HTTP ${resp.status}`;
-      } else {
-        status = 'sent';
-        providerId = json.id || null;
-      }
-    } catch (err) {
-      status = 'error';
-      errorMessage = err instanceof Error ? err.message : 'Resend network error';
-    }
+    const sent = await postResendEmail({
+      apiKey,
+      from: fromEmail,
+      to: recipient,
+      subject,
+      html,
+      text,
+    });
+    status = sent.status;
+    providerId = sent.providerId;
+    errorMessage = sent.errorMessage;
   }
 
   db.prepare(
@@ -960,8 +1129,7 @@ export async function dispatchAdminNewOrderEmail(params: {
     region: params.region,
   });
   const apiKey = getResolvedSecret('RESEND_API_KEY');
-  const fromEmail =
-    getResolvedSecret('RESEND_FROM_EMAIL') || 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+  const fromEmail = getResendFromEmail();
   const recipients = getAdminOrderNotifyEmails();
 
   if (recipients.length === 0) {
@@ -990,33 +1158,17 @@ export async function dispatchAdminNewOrderEmail(params: {
       status = 'sandbox_logged';
       errorMessage = 'RESEND_API_KEY not configured in Admin API Vault — admin new-order alert archived locally.';
     } else {
-      try {
-        const resp = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [recipient],
-            subject,
-            html,
-            text,
-          }),
-        });
-        const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
-        if (!resp.ok) {
-          status = 'error';
-          errorMessage = json.message || `Resend HTTP ${resp.status}`;
-        } else {
-          status = 'sent';
-          providerId = json.id || null;
-        }
-      } catch (err) {
-        status = 'error';
-        errorMessage = err instanceof Error ? err.message : 'Resend network error';
-      }
+      const sent = await postResendEmail({
+        apiKey,
+        from: fromEmail,
+        to: recipient,
+        subject,
+        html,
+        text,
+      });
+      status = sent.status;
+      providerId = sent.providerId;
+      errorMessage = sent.errorMessage;
     }
 
     if (status === 'error') overall = 'error';
@@ -1064,8 +1216,7 @@ export async function dispatchAbandonedCartEmail(params: {
     stage: params.stage,
   });
   const apiKey = getResolvedSecret('RESEND_API_KEY');
-  const fromEmail =
-    getResolvedSecret('RESEND_FROM_EMAIL') || 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+  const fromEmail = getResendFromEmail();
 
   let status: 'sent' | 'sandbox_logged' | 'error' = 'sandbox_logged';
   let providerId: string | null = null;
@@ -1074,33 +1225,17 @@ export async function dispatchAbandonedCartEmail(params: {
   if (!apiKey) {
     errorMessage = 'RESEND_API_KEY not configured — abandoned cart email archived locally.';
   } else {
-    try {
-      const resp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [params.recipientEmail],
-          subject,
-          html,
-          text,
-        }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
-      if (!resp.ok) {
-        status = 'error';
-        errorMessage = json.message || `Resend HTTP ${resp.status}`;
-      } else {
-        status = 'sent';
-        providerId = json.id || null;
-      }
-    } catch (err) {
-      status = 'error';
-      errorMessage = err instanceof Error ? err.message : 'Resend network error';
-    }
+    const sent = await postResendEmail({
+      apiKey,
+      from: fromEmail,
+      to: params.recipientEmail,
+      subject,
+      html,
+      text,
+    });
+    status = sent.status;
+    providerId = sent.providerId;
+    errorMessage = sent.errorMessage;
   }
 
   db.prepare(
@@ -1205,8 +1340,7 @@ export async function sendResendTestEmail(params: {
   });
 
   const apiKey = getResolvedSecret('RESEND_API_KEY');
-  const fromEmail =
-    getResolvedSecret('RESEND_FROM_EMAIL') || 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+  const fromEmail = getResendFromEmail();
 
   let status: 'sent' | 'sandbox_logged' | 'error' = 'sandbox_logged';
   let providerId: string | null = null;
@@ -1215,33 +1349,17 @@ export async function sendResendTestEmail(params: {
   if (!apiKey) {
     errorMessage = 'RESEND_API_KEY not configured yet — test email archived in log for preview.';
   } else {
-    try {
-      const resp = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [params.recipientEmail],
-          subject: `[TEST] ${subject}`,
-          html,
-          text,
-        }),
-      });
-      const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
-      if (!resp.ok) {
-        status = 'error';
-        errorMessage = json.message || `Resend HTTP ${resp.status}`;
-      } else {
-        status = 'sent';
-        providerId = json.id || null;
-      }
-    } catch (err) {
-      status = 'error';
-      errorMessage = err instanceof Error ? err.message : 'Resend network error';
-    }
+    const sent = await postResendEmail({
+      apiKey,
+      from: fromEmail,
+      to: params.recipientEmail,
+      subject: `[TEST] ${subject}`,
+      html,
+      text,
+    });
+    status = sent.status;
+    providerId = sent.providerId;
+    errorMessage = sent.errorMessage;
   }
 
   db.prepare(
@@ -1453,44 +1571,33 @@ export async function verifyProviderOnboarding(
   }
 
   // Resend
-  const resendKey = getResolvedSecret('RESEND_API_KEY');
-  if (!resendKey) {
+  const sending = await getResendSendingStatus({ verifyFirst: true });
+  if (!sending.configured) {
     return {
       provider,
       ok: false,
       mode: 'not_configured',
-      message: 'Add RESEND_API_KEY in the API Vault to enable live multi-language email delivery.',
+      message: sending.message,
     };
   }
-  try {
-    const r = await fetch('https://api.resend.com/domains', {
-      headers: { Authorization: `Bearer ${resendKey}` },
-    });
-    if (!r.ok) {
-      return {
-        provider,
-        ok: false,
-        mode: 'error',
-        message: `Resend verification returned HTTP ${r.status}. Check API key.`,
-      };
-    }
-    const json = (await r.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string }> };
-    const domains = (json.data || []).map((d) => `${d.name} (${d.status})`).join(', ');
-    return {
-      provider,
-      ok: true,
-      mode: 'live',
-      message: 'Resend API key verified cleanly.',
-      accountInfo: domains || 'Key active (sandbox/onboarding domain)',
-    };
-  } catch (err) {
+  if (!sending.canSend) {
     return {
       provider,
       ok: false,
       mode: 'error',
-      message: err instanceof Error ? err.message : 'Resend check failed',
+      message: sending.message,
+      accountInfo: sending.domain
+        ? `${sending.domain} (${sending.domainStatus || 'unverified'})`
+        : undefined,
     };
   }
+  return {
+    provider,
+    ok: true,
+    mode: 'live',
+    message: sending.message,
+    accountInfo: sending.domain ? `${sending.domain} (${sending.domainStatus})` : sending.fromEmail,
+  };
 }
 
 export function buildWixAuthorizeUrl(redirectUri: string, state: string): { url: string | null; error?: string } {
