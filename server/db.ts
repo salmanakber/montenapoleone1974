@@ -433,6 +433,8 @@ export function initializeDatabase(): void {
   ensureColumn('orders', 'billing_city', 'TEXT');
   ensureColumn('orders', 'billing_postal_code', 'TEXT');
   ensureColumn('orders', 'billing_country', 'TEXT');
+  ensureColumn('orders', 'payment_charge_currency', 'TEXT');
+  ensureColumn('orders', 'payment_charge_amount', 'REAL');
   ensureColumn('b2b_inquiries', 'items_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn('b2b_inquiries', 'quoted_unit_price', 'REAL');
   ensureColumn('b2b_inquiries', 'converted_order_number', 'TEXT');
@@ -463,7 +465,36 @@ export function initializeDatabase(): void {
   }
 
   seedInitialData();
+  enableVippsOnAllRegionsOnce();
   syncTailoringSizeGuideSketches();
+}
+
+function enableVippsOnAllRegionsOnce(): void {
+  const flagKey = 'vipps_enabled_all_regions';
+  const existingFlag = db.prepare('SELECT key FROM site_settings WHERE key = ?').get(flagKey) as
+    | { key: string }
+    | undefined;
+  if (existingFlag) return;
+
+  const rows = db.prepare('SELECT code, enabled_payments FROM regions').all() as Array<{
+    code: string;
+    enabled_payments: string;
+  }>;
+  const update = db.prepare('UPDATE regions SET enabled_payments = ? WHERE code = ?');
+  for (const row of rows) {
+    let methods: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.enabled_payments || '[]'));
+      if (Array.isArray(parsed)) methods = parsed.map((method) => String(method));
+    } catch {
+      methods = [];
+    }
+    if (!methods.includes('vipps')) methods.unshift('vipps');
+    update.run(JSON.stringify(methods), row.code);
+  }
+  db.prepare(
+    `INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now'))`
+  ).run(flagKey, JSON.stringify({ enabled: true }));
 }
 
 /** Map Downloads/Size folder assets onto tailoring_size_specs sketch_* columns */
@@ -700,7 +731,7 @@ function seedInitialData(): void {
       'en', 'International', 'English', 'USD', '$', 0,
       250, 22, 38, '3–5 business days via DHL Express',
       'DNB Bank ASA International', '1506.88.41920', 'NO9315068841920', 'DNBANOKKXXX', 'MNUS',
-      JSON.stringify(['stripe', 'paypal']),
+      JSON.stringify(['vipps', 'stripe', 'paypal']),
       'Treviso Global Hub'
     );
     insertRegion.run(
@@ -714,14 +745,14 @@ function seedInitialData(): void {
       'it', 'Italy', 'Italiano', 'EUR', '€', 0.22,
       200, 14, 26, '1–2 giorni lavorativi con DHL Express',
       'Intesa Sanpaolo Treviso', 'IT60 X030 6912 0801 0000 0045 812', 'IT60X0306912080100000045812', 'BCITITMM', 'MNIT',
-      JSON.stringify(['stripe', 'paypal']),
+      JSON.stringify(['vipps', 'stripe', 'paypal']),
       'Treviso Atelier Warehouse'
     );
     insertRegion.run(
       'vn', 'Việt Nam', 'Tiếng Việt', 'VND', '₫', 0.1,
       5000000, 180000, 390000, '2–4 ngày làm việc qua DHL Express',
       'Vietcombank Chi nhánh TP.HCM', '0071001289451 — MONTE NAPOLEONE VN', 'VN-VCB-0071001289451', 'BFTVVNVX', 'MNVN',
-      JSON.stringify(['stripe', 'paypal']),
+      JSON.stringify(['vipps', 'stripe', 'paypal']),
       'Ho Chi Minh City Hub'
     );
   }

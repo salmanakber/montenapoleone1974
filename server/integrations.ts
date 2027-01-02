@@ -15,6 +15,7 @@ import {
   generateBankReference,
   isPayPalCheckoutCurrency,
   toGatewayMinorUnits,
+  VIPPS_SETTLEMENT_CURRENCY,
 } from '../src/utils/commerce.ts';
 import {
   buildAbandonedCartEmailTemplate,
@@ -367,10 +368,16 @@ export async function initializePaymentSession(params: {
   customerPhone?: string;
   customerEmail?: string;
   customerName?: string;
+  vippsCharge?: { currency: string; amount: number };
 }): Promise<PaymentInitResult> {
   const { method, orderNumber, region, total, origin } = params;
   const status = getGatewayConfigurationStatus();
-  const amountLabel = `${total.toFixed(2)} ${region.currency_code}`;
+  const vippsCurrency = params.vippsCharge?.currency || VIPPS_SETTLEMENT_CURRENCY;
+  const vippsAmount = Number(params.vippsCharge?.amount ?? total);
+  const amountLabel =
+    method === 'vipps'
+      ? `${vippsAmount.toFixed(2)} ${vippsCurrency}`
+      : `${total.toFixed(2)} ${region.currency_code}`;
   const baseOrigin = origin.replace(/\/+$/, '');
   const returnBase = `${baseOrigin}/api/payments/${method}/return`;
   const successReturn = `${returnBase}?orderNumber=${encodeURIComponent(orderNumber)}`;
@@ -405,7 +412,7 @@ export async function initializePaymentSession(params: {
     const reference = sanitizePaymentReference(orderNumber);
     const phone = normalizeVippsPhone(params.customerPhone || '');
     const body: Record<string, unknown> = {
-      amount: { currency: region.currency_code, value: toGatewayMinorUnits(total, region.currency_code) },
+      amount: { currency: vippsCurrency, value: toGatewayMinorUnits(vippsAmount, vippsCurrency) },
       paymentMethod: { type: 'WALLET' },
       reference,
       userFlow: 'WEB_REDIRECT',
@@ -576,6 +583,8 @@ export async function finalizeProviderPayment(params: {
         payment_reference: string | null;
         total: number;
         currency_code: string;
+        payment_charge_currency?: string | null;
+        payment_charge_amount?: number | null;
       }
     | undefined;
   if (!order) {
@@ -632,8 +641,11 @@ export async function finalizeProviderPayment(params: {
             },
             body: JSON.stringify({
               modificationAmount: {
-                currency: order.currency_code,
-                value: toMinorUnits(Number(order.total)),
+                currency: String(order.payment_charge_currency || VIPPS_SETTLEMENT_CURRENCY),
+                value: toGatewayMinorUnits(
+                  Number(order.payment_charge_amount ?? order.total),
+                  String(order.payment_charge_currency || VIPPS_SETTLEMENT_CURRENCY)
+                ),
               },
             }),
           }

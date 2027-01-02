@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Building2, CheckCircle2, CreditCard, Landmark, Smartphone, Truck } from 'lucide-react';
+import { CountryFlagSelect } from './CountryFlagSelect.tsx';
+import { PhoneCountryInput } from './PhoneCountryInput.tsx';
+import {
+  defaultCountryIsoForRegion,
+  formatInternationalPhone,
+  getPhoneCountry,
+} from '../data/phoneCountries.ts';
 import type {
   BulkDiscountSettings,
   CartItem,
@@ -18,6 +25,7 @@ import {
   formatRegionalPrice,
   getAvailablePaymentMethods,
   isLinePreorder,
+  VIPPS_SETTLEMENT_CURRENCY,
   type PaymentGatewayFlags,
 } from '../utils/commerce.ts';
 
@@ -61,18 +69,22 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState(authEmail || '');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [phoneCountryIso, setPhoneCountryIso] = useState(defaultCountryIsoForRegion(region.code));
   const [shippingAddress, setShippingAddress] = useState('');
   const [shippingCity, setShippingCity] = useState('');
   const [shippingPostalCode, setShippingPostalCode] = useState('');
-  const [shippingCountry, setShippingCountry] = useState(region.name);
+  const [shippingCountryIso, setShippingCountryIso] = useState(defaultCountryIsoForRegion(region.code));
   const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
   const [billingName, setBillingName] = useState('');
   const [billingEmail, setBillingEmail] = useState('');
   const [billingPhone, setBillingPhone] = useState('');
+  const [billingPhoneCountryIso, setBillingPhoneCountryIso] = useState(
+    defaultCountryIsoForRegion(region.code)
+  );
   const [billingAddress, setBillingAddress] = useState('');
   const [billingCity, setBillingCity] = useState('');
   const [billingPostalCode, setBillingPostalCode] = useState('');
-  const [billingCountry, setBillingCountry] = useState(region.name);
+  const [billingCountryIso, setBillingCountryIso] = useState(defaultCountryIsoForRegion(region.code));
   const [isB2B, setIsB2B] = useState(forceB2B);
   const [companyName, setCompanyName] = useState('');
   const [orgNumber, setOrgNumber] = useState('');
@@ -89,6 +101,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('dhl_economy');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | ''>(availableMethods[0] || '');
+  const [vippsNokTotal, setVippsNokTotal] = useState<number | null>(null);
 
   const [dhlQuotes, setDhlQuotes] = useState<DhlQuote[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -112,9 +125,15 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     if (!paymentMethod || !availableMethods.includes(paymentMethod)) {
       setPaymentMethod(availableMethods[0] || '');
     }
-    setShippingCountry(region.name);
-    setBillingCountry(region.name);
-  }, [region.code, region.name, availableMethods, paymentMethod]);
+  }, [availableMethods, paymentMethod]);
+
+  useEffect(() => {
+    const nextCountryIso = defaultCountryIsoForRegion(region.code);
+    setShippingCountryIso(nextCountryIso);
+    setBillingCountryIso(nextCountryIso);
+    setPhoneCountryIso(nextCountryIso);
+    setBillingPhoneCountryIso(nextCountryIso);
+  }, [region.code]);
 
   // After Vipps / Stripe / PayPal redirect, restore receipt from return query.
   useEffect(() => {
@@ -198,6 +217,51 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     bulkSettings: forceB2B ? { ...bulkDiscount, enabled: false } : bulkDiscount,
     isFirstOrder: forceB2B ? false : isFirstOrder,
   });
+
+  useEffect(() => {
+    if (paymentMethod !== 'vipps' || region.currency_code === VIPPS_SETTLEMENT_CURRENCY) {
+      setVippsNokTotal(region.currency_code === VIPPS_SETTLEMENT_CURRENCY ? totals.total : null);
+      return;
+    }
+    let active = true;
+    fetch('/api/checkout/vipps-quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: items.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          tailoring: item.tailoring,
+        })),
+        shippingMethod,
+        discountCode: forceB2B ? '' : appliedDiscount,
+        customerEmail,
+        isB2B: forceB2B || isB2B,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        const nextTotal = Number(data?.total);
+        setVippsNokTotal(Number.isFinite(nextTotal) ? nextTotal : null);
+      })
+      .catch(() => {
+        if (active) setVippsNokTotal(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    paymentMethod,
+    region.currency_code,
+    totals.total,
+    items,
+    shippingMethod,
+    appliedDiscount,
+    customerEmail,
+    forceB2B,
+    isB2B,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -318,19 +382,21 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           regionCode: region.code,
           customerName,
           customerEmail,
-          customerPhone,
+          customerPhone: formatInternationalPhone(phoneCountryIso, customerPhone),
           shippingAddress,
           shippingCity,
           shippingPostalCode,
-          shippingCountry: shippingCountry.trim() || region.name,
+          shippingCountry: getPhoneCountry(shippingCountryIso).name,
           billingSameAsShipping,
           billingName,
           billingEmail,
-          billingPhone,
+          billingPhone: billingPhone.trim()
+            ? formatInternationalPhone(billingPhoneCountryIso, billingPhone)
+            : '',
           billingAddress,
           billingCity,
           billingPostalCode,
-          billingCountry,
+          billingCountry: getPhoneCountry(billingCountryIso).name,
           isB2B: submitAsB2B,
           companyName,
           orgNumber,
@@ -633,24 +699,35 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <label htmlFor="co-phone" className="block text-xs text-neutral-600 mb-1">
                   {copy.checkout.phone}
                 </label>
-                <input
+                <PhoneCountryInput
                   id="co-phone"
+                  countryIso={phoneCountryIso}
+                  nationalNumber={customerPhone}
+                  onCountryChange={setPhoneCountryIso}
+                  onNationalNumberChange={setCustomerPhone}
+                  searchPlaceholder={copy.checkout.searchCountry}
+                  emptyLabel={copy.checkout.noMatchingCountry}
                   required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-black/15 focus:border-[#142B4E] outline-none"
                 />
               </div>
               <div>
                 <label htmlFor="co-country" className="block text-xs text-neutral-600 mb-1">
-                  Shipping Country
+                  {copy.checkout.shippingCountry}
                 </label>
-                <input
+                <CountryFlagSelect
                   id="co-country"
+                  valueIso={shippingCountryIso}
+                  onChange={(country) => {
+                    setShippingCountryIso(country.iso2);
+                    setPhoneCountryIso(country.iso2);
+                    if (billingSameAsShipping) {
+                      setBillingCountryIso(country.iso2);
+                      setBillingPhoneCountryIso(country.iso2);
+                    }
+                  }}
+                  searchPlaceholder={copy.checkout.searchCountry}
+                  emptyLabel={copy.checkout.noMatchingCountry}
                   required
-                  value={shippingCountry}
-                  onChange={(e) => setShippingCountry(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-black/15 focus:border-[#142B4E] outline-none"
                 />
               </div>
               <div>
@@ -778,23 +855,29 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                       <label htmlFor="bill-phone" className="block text-[11px] text-neutral-600 mb-1">
                         Billing Phone
                       </label>
-                      <input
+                      <PhoneCountryInput
                         id="bill-phone"
-                        value={billingPhone}
-                        onChange={(e) => setBillingPhone(e.target.value)}
-                        placeholder={customerPhone}
-                        className="w-full px-3 py-2 text-xs border border-black/15 bg-white outline-none focus:border-[#142B4E]"
+                        countryIso={billingPhoneCountryIso}
+                        nationalNumber={billingPhone}
+                        onCountryChange={setBillingPhoneCountryIso}
+                        onNationalNumberChange={setBillingPhone}
+                        searchPlaceholder={copy.checkout.searchCountry}
+                        emptyLabel={copy.checkout.noMatchingCountry}
                       />
                     </div>
                     <div>
                       <label htmlFor="bill-country" className="block text-[11px] text-neutral-600 mb-1">
                         Billing Country
                       </label>
-                      <input
+                      <CountryFlagSelect
                         id="bill-country"
-                        value={billingCountry}
-                        onChange={(e) => setBillingCountry(e.target.value)}
-                        className="w-full px-3 py-2 text-xs border border-black/15 bg-white outline-none focus:border-[#142B4E]"
+                        valueIso={billingCountryIso}
+                        onChange={(country) => {
+                          setBillingCountryIso(country.iso2);
+                          setBillingPhoneCountryIso(country.iso2);
+                        }}
+                        searchPlaceholder={copy.checkout.searchCountry}
+                        emptyLabel={copy.checkout.noMatchingCountry}
                       />
                     </div>
                   </div>
@@ -979,6 +1062,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <div className="p-3.5 bg-[#FF5B24]/10 border border-[#FF5B24]/30 text-[11px] text-neutral-700">
                 After you place the order you will be sent to Vipps to approve payment. Shipping &amp;
                 billing stay as entered above; Vipps confirms the charge and returns you to the receipt.
+                {region.currency_code !== VIPPS_SETTLEMENT_CURRENCY && (
+                  <div className="mt-1.5">
+                    This Vipps merchant settles in Norwegian kroner.
+                    {vippsNokTotal != null
+                      ? ` You will approve ${formatRegionalPrice(vippsNokTotal, 'no')} in Vipps.`
+                      : ' The NOK amount is calculated from the Norway catalog before redirect.'}
+                  </div>
+                )}
               </div>
             )}
           </section>

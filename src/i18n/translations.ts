@@ -160,6 +160,9 @@ export interface RegionCopy {
     fullName: string;
     email: string;
     phone: string;
+    shippingCountry: string;
+    searchCountry: string;
+    noMatchingCountry: string;
     city: string;
     address: string;
     postalCode: string;
@@ -415,6 +418,9 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       fullName: 'Full Name *',
       email: 'Email Address *',
       phone: 'Phone Number *',
+      shippingCountry: 'Shipping Country *',
+      searchCountry: 'Search country',
+      noMatchingCountry: 'No matching country.',
       city: 'City *',
       address: 'Street Address *',
       postalCode: 'Postal Code *',
@@ -782,6 +788,9 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       fullName: 'Fullt navn *',
       email: 'E-postadresse *',
       phone: 'Telefonnummer *',
+      shippingCountry: 'Leveringsland *',
+      searchCountry: 'Søk etter land',
+      noMatchingCountry: 'Ingen treff.',
       city: 'Poststed / By *',
       address: 'Gateadresse *',
       postalCode: 'Postnummer *',
@@ -1122,6 +1131,9 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       fullName: 'Nome Completo *',
       email: 'Indirizzo Email *',
       phone: 'Telefono *',
+      shippingCountry: 'Paese di spedizione *',
+      searchCountry: 'Cerca paese',
+      noMatchingCountry: 'Nessun paese trovato.',
       city: 'Città *',
       address: 'Indirizzo *',
       postalCode: 'CAP *',
@@ -1430,6 +1442,9 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       fullName: 'Họ và tên *',
       email: 'Địa chỉ Email *',
       phone: 'Số điện thoại *',
+      shippingCountry: 'Quốc gia nhận hàng *',
+      searchCountry: 'Tìm quốc gia',
+      noMatchingCountry: 'Không tìm thấy quốc gia.',
       city: 'Tỉnh / Thành phố *',
       address: 'Địa chỉ nhận hàng *',
       postalCode: 'Mã bưu chính *',

@@ -729,6 +729,9 @@ export function formatPayPalAmount(amount: number, currencyCode: string): string
   return isZeroDecimalCurrency(currencyCode) ? String(Math.round(value)) : value.toFixed(2);
 }
 
+/** Norwegian Vipps merchants must settle in NOK, including International / Italy / Vietnam checkout. */
+export const VIPPS_SETTLEMENT_CURRENCY = 'NOK';
+
 /** Checkout methods: region-enabled ∩ vault-configured. Bank only with real bank details. */
 export function getAvailablePaymentMethods(
   region: Pick<
@@ -743,9 +746,6 @@ export function getAvailablePaymentMethods(
   gateways?: PaymentGatewayFlags
 ): PaymentMethod[] {
   const allowed = new Set<PaymentMethod>(region.enabled_payments);
-  if (region.code !== 'no' || String(region.currency_code || '').toUpperCase() !== 'NOK') {
-    allowed.delete('vipps');
-  }
 
   if (gateways) {
     if (!gateways.stripe) allowed.delete('stripe');

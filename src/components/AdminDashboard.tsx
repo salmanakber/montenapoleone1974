@@ -221,6 +221,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [profileBusy, setProfileBusy] = useState(false);
   const [regions, setRegions] = useState<RegionConfig[]>([]);
   const [gateways, setGateways] = useState<Record<string, { configured: boolean; label: string }>>({});
+  const [regionSaveMsg, setRegionSaveMsg] = useState<string | null>(null);
 
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
@@ -1781,6 +1782,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleUpdateRegion = async (reg: RegionConfig) => {
     if (!authToken) return;
+    setRegionSaveMsg(null);
     const res = await fetch(`/api/admin/regions/${reg.code}`, {
       method: 'PATCH',
       headers: {
@@ -1789,9 +1791,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       },
       body: JSON.stringify(reg),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
+      setRegionSaveMsg(`Saved ${reg.name} bank details and payment gateways.`);
       loadAdminData();
       onRefreshStorefront();
+    } else {
+      setRegionSaveMsg(data.error || `Could not save ${reg.name} settings.`);
     }
   };
 
@@ -4722,6 +4728,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <h1 className="text-base font-semibold uppercase tracking-wide">
                   Regional Tax, DHL Tariffs & Payment Gateways (Owner Only)
                 </h1>
+                <p className="text-xs text-neutral-500 mt-1">
+                  API keys stay in API Vault. Use this page to assign Vipps, Stripe, PayPal, or Local
+                  Bank Transfer to International, Norway, Italy, or Vietnam, and to update each
+                  region’s bank name, IBAN, and account details. Save the region after editing.
+                </p>
+                {regionSaveMsg && (
+                  <div className="mt-2 text-xs text-[#142B4E] font-medium">{regionSaveMsg}</div>
+                )}
               </div>
 
               {/* Gateway Secrets Status */}
@@ -4921,57 +4935,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Name</label>
-                      <input
-                        value={reg.bank_name}
-                        onChange={(e) =>
-                          setRegions((prev) =>
-                            prev.map((r) => (r.code === reg.code ? { ...r, bank_name: e.target.value } : r))
-                          )
-                        }
-                        className="w-full px-2.5 py-1.5 border border-neutral-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Account / IBAN</label>
-                      <input
-                        value={reg.bank_iban}
-                        onChange={(e) =>
-                          setRegions((prev) =>
-                            prev.map((r) => (r.code === reg.code ? { ...r, bank_iban: e.target.value } : r))
-                          )
-                        }
-                        className="w-full px-2.5 py-1.5 border border-neutral-300 font-mono-tabular"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-neutral-500 mb-1">Account Display</label>
-                      <input
-                        value={reg.bank_account_display}
-                        onChange={(e) =>
-                          setRegions((prev) =>
-                            prev.map((r) =>
-                              r.code === reg.code ? { ...r, bank_account_display: e.target.value } : r
+                    <div className="border border-neutral-200 bg-[#FAFAFA] p-3 space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#142B4E]">
+                        Local Bank Transfer details
+                      </div>
+                      <p className="text-[10px] text-neutral-500">
+                        These details appear on checkout and the order receipt when Local Bank Transfer
+                        is enabled for {reg.name}.
+                      </p>
+                      <div>
+                        <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Name</label>
+                        <input
+                          value={reg.bank_name}
+                          onChange={(e) =>
+                            setRegions((prev) =>
+                              prev.map((r) => (r.code === reg.code ? { ...r, bank_name: e.target.value } : r))
                             )
-                          )
-                        }
-                        className="w-full px-2.5 py-1.5 border border-neutral-300 font-mono-tabular"
-                      />
+                          }
+                          className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Account / IBAN</label>
+                        <input
+                          value={reg.bank_iban}
+                          onChange={(e) =>
+                            setRegions((prev) =>
+                              prev.map((r) => (r.code === reg.code ? { ...r, bank_iban: e.target.value } : r))
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white font-mono-tabular"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-neutral-500 mb-1">Account Display</label>
+                        <input
+                          value={reg.bank_account_display}
+                          onChange={(e) =>
+                            setRegions((prev) =>
+                              prev.map((r) =>
+                                r.code === reg.code ? { ...r, bank_account_display: e.target.value } : r
+                              )
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white font-mono-tabular"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] text-neutral-500 mb-1">BIC / SWIFT</label>
+                          <input
+                            value={reg.bank_bic}
+                            onChange={(e) =>
+                              setRegions((prev) =>
+                                prev.map((r) => (r.code === reg.code ? { ...r, bank_bic: e.target.value } : r))
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white font-mono-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-neutral-500 mb-1">Payment reference prefix</label>
+                          <input
+                            value={reg.bank_reference_prefix}
+                            onChange={(e) =>
+                              setRegions((prev) =>
+                                prev.map((r) =>
+                                  r.code === reg.code ? { ...r, bank_reference_prefix: e.target.value } : r
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 border border-neutral-300 bg-white font-mono-tabular"
+                          />
+                        </div>
+                      </div>
                     </div>
 
                     <div>
                       <div className="text-[11px] text-neutral-500 mb-1.5">Enabled Payment Gateways</div>
                       <p className="text-[10px] text-neutral-500 mb-2">
-                        Checkout only shows a method when it is enabled here AND configured in API Vault
-                        (Vipps / Stripe / PayPal). Vipps appears on Norway / NOK checkout only. Bank
-                        transfer stays hidden until BANK TRANSFER is checked, bank details are filled,
-                        and this region is saved.
+                        Any gateway can be assigned to this region. Checkout shows a method when it is
+                        enabled here and the API Vault keys are configured. Local Bank Transfer also
+                        needs the bank details above. Vipps can be enabled on every region and
+                        settles in NOK.
                       </p>
                       <div className="flex flex-wrap gap-3">
-                        {(['vipps', 'stripe', 'paypal', 'bank_transfer'] as PaymentMethod[])
-                          .filter((m) => m !== 'vipps' || reg.code === 'no')
-                          .map((method) => {
+                        {(['vipps', 'stripe', 'paypal', 'bank_transfer'] as PaymentMethod[]).map((method) => {
                             const enabled = reg.enabled_payments.includes(method);
                             const vaultOk =
                               method === 'bank_transfer'

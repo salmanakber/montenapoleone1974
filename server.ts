@@ -551,6 +551,83 @@ function getRegionByCode(code: RegionCode): RegionConfig | null {
   return row ? hydrateRegion(row) : null;
 }
 
+function quoteVippsNokCharge(params: {
+  items: Array<{
+    productId?: number;
+    quantity?: number;
+    tailoring?: Partial<BespokeTailoring>;
+  }>;
+  shippingMethod: ShippingMethod;
+  discountCode?: string;
+  customerEmail?: string;
+  isB2B?: boolean;
+}): { currency: 'NOK'; total: number } {
+  const norway = getRegionByCode('no');
+  if (!norway) {
+    throw new Error('Norway region is required for Vipps NOK settlement.');
+  }
+  const isB2B = Boolean(params.isB2B);
+  const b2bOrderPieces = isB2B
+    ? params.items.reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.quantity || 0))), 0)
+    : 0;
+  const pricedItems: Array<{ unitPrice: number; quantity: number }> = [];
+
+  for (const item of params.items) {
+    const productId = Number(item.productId);
+    const qty = Math.max(1, Math.floor(Number(item.quantity || 1)));
+    const row = db
+      .prepare(
+        `SELECT p.id, pl.price
+         FROM products p
+         JOIN product_localizations pl ON pl.product_id = p.id AND pl.region_code = 'no'
+         WHERE p.id = ? AND p.active = 1`
+      )
+      .get(productId) as { id: number; price: number } | undefined;
+    if (!row) {
+      throw new Error(`Product ID ${productId} is unavailable for Vipps NOK pricing.`);
+    }
+    const fit = String(item.tailoring?.fit || '').trim() || 'Regular Fit';
+    const size = String(item.tailoring?.size || '').trim() || '40 / M';
+    const tailoring: BespokeTailoring = {
+      fit,
+      size,
+      collar: String(item.tailoring?.collar || '').trim() || 'Spread',
+      cuff: String(item.tailoring?.cuff || '').trim() || 'Modern',
+      sleeveAdjustmentCm: Number(item.tailoring?.sleeveAdjustmentCm || 0),
+      lengthAdjustmentCm: Number(item.tailoring?.lengthAdjustmentCm || 0),
+      waistAdjustmentCm: Number(item.tailoring?.waistAdjustmentCm || 0),
+      chestAdjustmentCm: Number(item.tailoring?.chestAdjustmentCm || 0),
+      bottomHemAdjustmentCm: Number(item.tailoring?.bottomHemAdjustmentCm || 0),
+      shoulderAdjustmentCm: Number(item.tailoring?.shoulderAdjustmentCm || 0),
+    };
+    const variantRow = db
+      .prepare(
+        'SELECT price_no FROM product_variants WHERE product_id = ? AND fit = ? AND size_label = ? AND active = 1'
+      )
+      .get(productId, fit, size) as { price_no?: number | null } | undefined;
+    let effectiveBasePrice =
+      variantRow && typeof variantRow.price_no === 'number' && Number(variantRow.price_no) > 0
+        ? Number(variantRow.price_no)
+        : Number(row.price);
+    if (isB2B) {
+      effectiveBasePrice = estimateB2BUnitRate(effectiveBasePrice, b2bOrderPieces, 'no');
+    }
+    const tailoringFee = calculateTailoringSurcharge(tailoring, 'no');
+    pricedItems.push({ unitPrice: effectiveBasePrice + tailoringFee, quantity: qty });
+  }
+
+  const totals = calculateCheckoutTotals({
+    items: pricedItems,
+    region: norway,
+    shippingMethod: params.shippingMethod,
+    discountCode: isB2B ? '' : params.discountCode,
+    promoSettings: getPromoRules(),
+    bulkSettings: getBulkDiscountSettings(),
+    isFirstOrder: params.customerEmail ? isCustomerFirstOrder(params.customerEmail) : true,
+  });
+  return { currency: 'NOK', total: totals.total };
+}
+
 interface InternalAiSettings extends AiPublicConfig {
   geminiModel: string;
   openaiModel: string;
@@ -1581,6 +1658,28 @@ app.post('/api/shipping/dhl/quote', async (req, res) => {
   res.json({ quotes });
 });
 
+app.post('/api/checkout/vipps-quote', (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (items.length === 0) {
+      res.status(400).json({ error: 'Shopping bag is empty.' });
+      return;
+    }
+    const quote = quoteVippsNokCharge({
+      items,
+      shippingMethod: req.body?.shippingMethod === 'dhl_express' ? 'dhl_express' : 'dhl_economy',
+      discountCode: String(req.body?.discountCode || '').trim(),
+      customerEmail: String(req.body?.customerEmail || '').trim(),
+      isB2B: Boolean(req.body?.isB2B),
+    });
+    res.json(quote);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Could not quote the Vipps NOK amount.',
+    });
+  }
+});
+
 app.post('/api/checkout/orders', async (req, res) => {
   const body = req.body || {};
   const regionCode = parseRegion(body.regionCode);
@@ -1974,6 +2073,23 @@ app.post('/api/checkout/orders', async (req, res) => {
 
     let payInit: Awaited<ReturnType<typeof initializePaymentSession>>;
     try {
+      const vippsCharge =
+        requestedPayment === 'vipps'
+          ? region.currency_code === 'NOK'
+            ? { currency: 'NOK', amount: result.totals.total }
+            : quoteVippsNokCharge({
+                items: rawItems,
+                shippingMethod,
+                discountCode,
+                customerEmail: result.customerEmail,
+                isB2B,
+              })
+          : undefined;
+      if (vippsCharge) {
+        db.prepare(
+          'UPDATE orders SET payment_charge_currency = ?, payment_charge_amount = ? WHERE order_number = ?'
+        ).run(vippsCharge.currency, vippsCharge.amount, result.orderNumber);
+      }
       payInit = await initializePaymentSession({
         method: requestedPayment,
         orderNumber: result.orderNumber,
@@ -1983,6 +2099,7 @@ app.post('/api/checkout/orders', async (req, res) => {
         customerPhone: result.customerPhone,
         customerEmail: result.customerEmail,
         customerName: result.customerName,
+        vippsCharge,
       });
     } catch (payErr) {
       db.prepare(
@@ -5155,14 +5272,20 @@ app.patch('/api/admin/regions/:code', requirePermission('manage_settings'), (req
   }
 
   const b = req.body || {};
+  const allowedPaymentMethods = new Set<PaymentMethod>(['vipps', 'stripe', 'paypal', 'bank_transfer']);
   const enabledPayments = Array.isArray(b.enabled_payments)
-    ? JSON.stringify(b.enabled_payments)
+    ? JSON.stringify(
+        (b.enabled_payments as unknown[])
+          .map((method) => String(method) as PaymentMethod)
+          .filter((method) => allowedPaymentMethods.has(method))
+      )
     : JSON.stringify(existing.enabled_payments);
 
   db.prepare(
     `UPDATE regions SET
       vat_rate = ?, free_shipping_threshold = ?, dhl_base_rate = ?, dhl_express_rate = ?,
-      bank_name = ?, bank_account_display = ?, bank_iban = ?, enabled_payments = ?
+      bank_name = ?, bank_account_display = ?, bank_iban = ?, bank_bic = ?,
+      bank_reference_prefix = ?, enabled_payments = ?
      WHERE code = ?`
   ).run(
     Number(b.vat_rate ?? existing.vat_rate),
@@ -5172,6 +5295,8 @@ app.patch('/api/admin/regions/:code', requirePermission('manage_settings'), (req
     String(b.bank_name ?? existing.bank_name),
     String(b.bank_account_display ?? existing.bank_account_display),
     String(b.bank_iban ?? existing.bank_iban),
+    String(b.bank_bic ?? existing.bank_bic),
+    String(b.bank_reference_prefix ?? existing.bank_reference_prefix),
     enabledPayments,
     code
   );

@@ -313,17 +313,28 @@ test('checkout payment methods hide unconfigured gateways, bank without details,
   };
   assert.deepEqual(
     getAvailablePaymentMethods(international, { vipps: true, stripe: true, paypal: true }),
+    ['vipps', 'stripe', 'paypal']
+  );
+  assert.deepEqual(
+    getAvailablePaymentMethods(
+      { ...international, enabled_payments: ['stripe', 'paypal'] },
+      { vipps: true, stripe: true, paypal: true }
+    ),
     ['stripe', 'paypal']
   );
 
   const vietnam = {
     code: 'vn' as const,
     currency_code: 'VND',
-    enabled_payments: ['stripe', 'paypal'] as Array<'stripe' | 'paypal'>,
+    enabled_payments: ['vipps', 'stripe', 'paypal'] as Array<'vipps' | 'stripe' | 'paypal'>,
     bank_name: '',
     bank_iban: '',
     bank_account_display: '',
   };
+  assert.deepEqual(
+    getAvailablePaymentMethods(vietnam, { vipps: true, stripe: true, paypal: true }),
+    ['vipps', 'stripe']
+  );
   assert.deepEqual(
     getAvailablePaymentMethods(vietnam, { stripe: true, paypal: true }),
     ['stripe']
