@@ -5,9 +5,13 @@ import path from 'node:path';
 import {
   isWooCommerceCsvHeader,
   parseWooCommerceCsv,
+  formatNorwegianCheckTitle,
+  localizedCategoryName,
+  resolveListingStockQty,
   resolveVariantPriceAndStock,
   resolveWooCategorySegment,
 } from './commerce.ts';
+import { resolveB2BSizeOptions } from './sizeGuide.ts';
 import type { Product } from '../types.ts';
 
 test('maps Norwegian Woo category labels to canonical storefront slugs', () => {
@@ -81,6 +85,23 @@ test('parses custom fits, gallery URLs, and missing Parent SKU name fallback', (
   assert.notEqual(item.variations[0].skuVariant, 'MN-C99');
 });
 
+test('listing stock uses the highest size quantity instead of summing sizes', () => {
+  assert.equal(resolveListingStockQty(215, [43, 43, 43, 43, 43]), 43);
+  assert.equal(resolveListingStockQty(10, []), 10);
+  assert.equal(resolveListingStockQty(0, [0, 12, 4]), 12);
+
+  const csv = [
+    'Product ID,SKU,Parent SKU,Type,Name,Formatted Name,Status,Regular Price,Sale Price,Stock Quantity,Categories,Image URL,Gallery Image URLs,Variation Attributes,Attribute 1 name,Attribute 1 value(s),Attribute 2 name,Attribute 2 value(s)',
+    '6001,L13,,variable,"Light Pink Linen Shirt","",publish,199,,,"Herre Skjorter  Linskjorte","https://example.com/l13.jpg","","","Fit","Contemporary Fit","Size","38 / S | 40 / M"',
+    '6002,L13,,variation,"Light Pink Linen Shirt","",publish,199,,43,"","","","Fit: Contemporary Fit | Size: 38 / S","Fit","Contemporary Fit","Size","38 / S"',
+    '6003,L13,,variation,"Light Pink Linen Shirt","",publish,199,,43,"","","","Fit: Contemporary Fit | Size: 40 / M","Fit","Contemporary Fit","Size","40 / M"',
+  ].join('\n');
+  const parsed = parseWooCommerceCsv(csv, 'en');
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].variations.length, 2);
+  assert.equal(parsed.rows[0].stockQty, 43);
+});
+
 test('resolveVariantPriceAndStock resolves custom fit price & stock override', () => {
   const mockProduct: Product = {
     id: 1,
@@ -129,4 +150,79 @@ test('resolveVariantPriceAndStock resolves custom fit price & stock override', (
   const resolved = resolveVariantPriceAndStock(mockProduct, 'en', 'Tailored Fit', '40 / M');
   assert.equal(resolved.price, 210);
   assert.equal(resolved.stockQty, 14);
+});
+
+test('Norwegian check titles drop OG between colour names', () => {
+  assert.equal(
+    formatNorwegianCheckTitle('OLIVENGRØNN OG HVIT RUTETE FLANELLSKJORTE #F49'),
+    'OLIVENGRØNN HVIT RUTETE FLANELLSKJORTE #F49'
+  );
+  assert.equal(
+    formatNorwegianCheckTitle('Lilla og hvit rutete linskjorte til herre #L20'),
+    'Lilla hvit rutete linskjorte til herre #L20'
+  );
+  assert.equal(
+    formatNorwegianCheckTitle('Smårutet linskjorte til herre i mørkeblått og hvitt #L22'),
+    'Smårutet linskjorte til herre i mørkeblått og hvitt #L22'
+  );
+  assert.equal(
+    formatNorwegianCheckTitle('GRØNT OG BRUNT RUTEMØNSTER FLANELLSSKJORTE #F83'),
+    'GRØNT BRUNT RUTEMØNSTER FLANELLSSKJORTE #F83'
+  );
+  assert.equal(
+    formatNorwegianCheckTitle('RøD- OG HVITRUTETE Flanellskjorte #F16'),
+    'RøD- HVITRUTETE Flanellskjorte #F16'
+  );
+});
+
+test('Vietnamese category names use Áo Polo and Áo vai co giãn', () => {
+  assert.equal(
+    localizedCategoryName(
+      { slug: 'herre-pique-skjorter', name_en: 'Pique Shirts', name_no: 'Pique', name_it: 'Pique', name_vn: 'Herre pique skjorter' },
+      'vn'
+    ),
+    'Áo Polo'
+  );
+  assert.equal(
+    localizedCategoryName(
+      {
+        slug: 'stretch-skjorter',
+        name_en: 'Stretch Skjorter',
+        name_no: 'Stretch Skjorter',
+        name_it: 'Stretch',
+        name_vn: 'Stretch Skjorter',
+      },
+      'vn'
+    ),
+    'Áo vai co giãn'
+  );
+});
+
+test('B2B sizes follow the size guide and keep business collar runs', () => {
+  const slim = resolveB2BSizeOptions({ fit: 'SLIM FIT', categorySlugs: ['business'] });
+  assert.deepEqual(slim, ['XS / 36', 'S / 37', 'S / 38', 'M / 39', 'M / 40', 'L / 41', 'L / 42', 'XL / 43', 'XL / 44']);
+  const casual = resolveB2BSizeOptions({
+    fit: 'CONTEMPORARY FIT',
+    categorySlugs: ['linen'],
+    variantSizes: ['XS / 34', 'S / 37', 'S / 38', 'M / 39', 'M / 40'],
+  });
+  assert.deepEqual(casual, ['S / 38', 'M / 40', 'L / 42', 'XL / 44', '2XL / 46', '3XL / 48']);
+  const businessRegular = resolveB2BSizeOptions({
+    fit: 'REGULAR FIT',
+    categorySlugs: ['business'],
+  });
+  assert.deepEqual(businessRegular, [
+    'S / 37',
+    'S / 38',
+    'M / 39',
+    'M / 40',
+    'L / 41',
+    'L / 42',
+    'XL / 43',
+    'XL / 44',
+    '2XL / 45',
+    '2XL / 46',
+  ]);
+  assert.ok(businessRegular.length > casual.length);
+  assert.ok(slim.length > casual.length);
 });

@@ -134,6 +134,7 @@ export interface RegionCopy {
     doneChoosing: string;
     allCategoriesTab: string;
     backToShirtCatalog: string;
+    backToRetailPartners: string;
     sectionSizesQty: string;
     sectionFitCollarCuff: string;
     sectionEmbroideryNotes: string;
@@ -388,6 +389,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       doneChoosing: "I'M DONE CHOOSING",
       allCategoriesTab: 'All Shirts',
       backToShirtCatalog: 'Back to B2B Shirt Catalog',
+      backToRetailPartners: 'Back to Retail Partners Only',
       sectionSizesQty: '1. Sizes & Qty',
       sectionFitCollarCuff: '2. Fit, Collar & Cuff',
       sectionEmbroideryNotes: '3. Embroidery & Notes',
@@ -754,6 +756,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       doneChoosing: 'JEG ER FERDIG MED Å VELGE',
       allCategoriesTab: 'Alle',
       backToShirtCatalog: 'Tilbake til B2B-skjortekatalog',
+      backToRetailPartners: 'Tilbake til kun detaljhandelspartnere',
       sectionSizesQty: '1. Størrelser og antall',
       sectionFitCollarCuff: '2. Passform, krage og mansjett',
       sectionEmbroideryNotes: '3. Broderi og notater',
@@ -1093,6 +1096,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       doneChoosing: 'HO TERMINATO LA SCELTA',
       allCategoriesTab: 'Tutte',
       backToShirtCatalog: 'Torna al catalogo camicie B2B',
+      backToRetailPartners: 'Torna a solo partner retail',
       sectionSizesQty: '1. Taglie e quantità',
       sectionFitCollarCuff: '2. Vestibilità, colletto e polsino',
       sectionEmbroideryNotes: '3. Ricamo e note',
@@ -1386,7 +1390,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       optionalBadge: 'Tùy chọn',
     },
     b2b: {
-      portalTitle: 'CHỈ DÀNH CHO ĐỐI TÁC BÁN LẺ - BÁN SỈ (B2B)',
+      portalTitle: 'CHỈ DÀNH CHO ĐẠI LÝ BÁN LẺ - BÁN SỈ (B2B)',
       exclusiveNote: 'Xin lưu ý rằng mục này chỉ dành riêng',
       infoRequired: 'THÔNG TIN BÁO GIÁ DOANH NGHIỆP',
       moqBanner: 'TỐI THIỂU 20 ÁO/MÀU',
@@ -1400,6 +1404,7 @@ export const TRANSLATIONS: Record<RegionCode, RegionCopy> = {
       doneChoosing: 'HOÀN TẤT CHỌN MẪU',
       allCategoriesTab: 'Tất cả',
       backToShirtCatalog: 'Quay lại danh mục áo B2B',
+      backToRetailPartners: 'Quay lại đại lý bán lẻ',
       sectionSizesQty: '1. Size & số lượng',
       sectionFitCollarCuff: '2. Phom, cổ & măng sét',
       sectionEmbroideryNotes: '3. Thêu & ghi chú',

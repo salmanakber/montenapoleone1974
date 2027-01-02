@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Heart, Star } from 'lucide-react';
 import type { Product, RegionCode } from '../types.ts';
 import { TRANSLATIONS } from '../i18n/translations.ts';
-import { evaluateStockState, formatRegionalPrice } from '../utils/commerce.ts';
+import { evaluateStockState, formatRegionalPrice, formatStorefrontProductTitle } from '../utils/commerce.ts';
 import { resolveCatalogHoverImages, resolveListingImage } from '../utils/productGallery.ts';
 
 interface ProductHoverCardProps {
@@ -27,6 +27,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
   onToggleWishlist,
 }) => {
   const catalogCopy = TRANSLATIONS[regionCode].catalog;
+  const displayTitle = formatStorefrontProductTitle(product.title, regionCode);
   const listing = resolveListingImage(product);
   const hoverImages = resolveCatalogHoverImages(product);
   const images =
@@ -87,8 +88,8 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
           }}
           aria-label={
             inWishlist
-              ? `Remove ${product.title} from wishlist`
-              : `Add ${product.title} to wishlist`
+              ? `Remove ${displayTitle} from wishlist`
+              : `Add ${displayTitle} to wishlist`
           }
           className="absolute top-3 right-3 z-10 p-1.5 text-neutral-600 hover:text-[#142B4E] transition-colors cursor-pointer"
         >
@@ -117,11 +118,11 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
           type="button"
           onClick={() => onOpenProduct(product.slug)}
           className="w-full h-full block cursor-pointer"
-          aria-label={`View ${product.title}`}
+          aria-label={`View ${displayTitle}`}
         >
           <img
             src={currentImg}
-            alt={product.title}
+            alt={displayTitle}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
@@ -136,7 +137,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
                 e.stopPropagation();
                 setActiveIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
               }}
-              aria-label={`Previous image of ${product.title}`}
+              aria-label={`Previous image of ${displayTitle}`}
               className={`absolute left-2 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-white/85 hover:bg-white text-[#1A1A1A] flex items-center justify-center shadow-sm transition-opacity cursor-pointer ${
                 isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}
@@ -149,7 +150,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
                 e.stopPropagation();
                 setActiveIndex((prev) => (prev + 1) % images.length);
               }}
-              aria-label={`Next image of ${product.title}`}
+              aria-label={`Next image of ${displayTitle}`}
               className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-white/85 hover:bg-white text-[#1A1A1A] flex items-center justify-center shadow-sm transition-opacity cursor-pointer ${
                 isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none'
               }`}
@@ -187,7 +188,7 @@ export const ProductHoverCard: React.FC<ProductHoverCardProps> = ({
               onClick={() => onOpenProduct(product.slug)}
               className="hover:underline text-left cursor-pointer"
             >
-              {product.title}
+              {displayTitle}
             </button>
           </h2>
           {!hidePrice && (

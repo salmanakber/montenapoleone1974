@@ -117,6 +117,85 @@ export const RETURN_FORM_PDFS: Record<RegionCode, ReturnFormPdfEntry> = {
   },
 };
 
+export type B2BFitKey = 'slim' | 'regular' | 'contemporary';
+
+export function normalizeB2BFitKey(fit: string): B2BFitKey {
+  const value = String(fit || '')
+    .trim()
+    .toLowerCase();
+  if (value.includes('slim')) return 'slim';
+  if (value.includes('contemporary')) return 'contemporary';
+  return 'regular';
+}
+
+export function isBusinessShirtCategory(categorySlugs: Array<string | null | undefined>): boolean {
+  const slugs = categorySlugs.map((slug) => String(slug || '').toLowerCase());
+  return slugs.some((slug) => slug === 'business' || slug === 'oxford' || slug.includes('business'));
+}
+
+function neckFromSizeLabel(label: string): number {
+  const match = String(label).match(/(\d{2})/);
+  return match ? Number(match[1]) : 999;
+}
+
+export function canonicalShirtSizeLabel(label: string): string {
+  const value = String(label || '').trim();
+  if (!value) return '';
+  if (/^3XL$/i.test(value)) return '3XL / 48';
+  const numericFirst = value.match(/^(\d{2})\s*\/\s*([A-Za-z0-9]+)$/);
+  if (numericFirst) return `${numericFirst[2].toUpperCase()} / ${numericFirst[1]}`;
+  const letterFirst = value.match(/^([A-Za-z0-9]+)\s*\/\s*(\d{2})$/);
+  if (letterFirst) return `${letterFirst[1].toUpperCase()} / ${letterFirst[2]}`;
+  return value;
+}
+
+function sortSizeLabels(sizes: string[]): string[] {
+  return Array.from(new Set(sizes.map(canonicalShirtSizeLabel).filter(Boolean))).sort(
+    (a, b) => neckFromSizeLabel(a) - neckFromSizeLabel(b) || a.localeCompare(b)
+  );
+}
+
+function chartSizesForFit(fit: B2BFitKey): string[] {
+  if (fit === 'slim') {
+    return SIZE_GUIDE_CHARTS.find((chart) => chart.id === 'slimfit')?.sizes || [];
+  }
+  if (fit === 'contemporary') {
+    return SIZE_GUIDE_CHARTS.find((chart) => chart.id === 'contemporary')?.sizes || [];
+  }
+  return SIZE_GUIDE_CHARTS.find((chart) => chart.id === 'modern_fit')?.sizes || [];
+}
+
+/** Regular/business collars include both S/37 and S/38, then the Modern Fit run. */
+function businessRegularSizes(): string[] {
+  return sortSizeLabels(['S / 37', 'S / 38', ...chartSizesForFit('regular')]);
+}
+
+/**
+ * B2B size rows follow the website size guide.
+ * Casual shirts use the Contemporary even-size run.
+ * Business Slim/Regular use the fuller collar runs, with 37 and 38 both as S.
+ */
+export function resolveB2BSizeOptions(params: {
+  fit: string;
+  categorySlugs?: Array<string | null | undefined>;
+  variantSizes?: string[];
+}): string[] {
+  const fit = normalizeB2BFitKey(params.fit);
+  const business = isBusinessShirtCategory(params.categorySlugs || []);
+
+  if (!business) {
+    return sortSizeLabels(chartSizesForFit('contemporary'));
+  }
+
+  if (fit === 'slim') {
+    return sortSizeLabels(chartSizesForFit('slim'));
+  }
+  if (fit === 'contemporary') {
+    return sortSizeLabels([...chartSizesForFit('contemporary'), ...businessRegularSizes()]);
+  }
+  return businessRegularSizes();
+}
+
 export function getReturnFormPdfForRegion(regionCode?: RegionCode): ReturnFormPdfEntry {
   if (regionCode && regionCode in RETURN_FORM_PDFS) {
     return RETURN_FORM_PDFS[regionCode];

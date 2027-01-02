@@ -36,14 +36,15 @@ import {
   calculateB2BTierDiscount,
   estimateB2BUnitRate,
   formatRegionalPrice,
+  formatStorefrontProductTitle,
+  localizedCategoryName,
   productMatchesCategories,
   resolveOrderedTailoringOptions,
 } from '../utils/commerce.ts';
+import { resolveB2BSizeOptions } from '../utils/sizeGuide.ts';
 import { ProductHoverCard } from './ProductHoverCard.tsx';
 import { ProductGalleryMedia } from './ProductGalleryMedia.tsx';
 import { resolveFilledGalleryMedia } from '../utils/productGallery.ts';
-
-const B2B_SIZES = ['S / 37', 'M / 39', 'L / 41', 'XL / 43', '2XL / 45', '3XL / 48'] as const;
 
 /** Rebuild portal enquiry batches from B2B cart lines (grouped by colour config). */
 function batchesFromB2BCart(items: CartItem[]): B2BQuotationItem[] {
@@ -160,14 +161,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
   const [lastSavedLabel, setLastSavedLabel] = useState<string | null>(null);
 
   // Active Shirt Configurator State
-  const [sizeBreakdown, setSizeBreakdown] = useState<Record<string, number>>({
-    'S / 37': 2,
-    'M / 39': 5,
-    'L / 41': 6,
-    'XL / 43': 4,
-    '2XL / 45': 2,
-    '3XL / 48': 1,
-  });
+  const [sizeBreakdown, setSizeBreakdown] = useState<Record<string, number>>({});
   const resolvedCollars = useMemo(
     () =>
       resolveOrderedTailoringOptions(
@@ -220,6 +214,30 @@ export const B2BView: React.FC<B2BViewProps> = ({
     );
   }, [activeProduct?.id, resolvedCollars, resolvedCuffs, resolvedB2BFits]);
 
+  const b2bSizeOptions = useMemo(() => {
+    if (!activeProduct) return [];
+    const fitSizes = (activeProduct.variants || [])
+      .filter((variant) => variant.active !== false)
+      .filter((variant) => variant.fit.trim().toUpperCase() === bodyFit.trim().toUpperCase())
+      .map((variant) => variant.size_label);
+    return resolveB2BSizeOptions({
+      fit: bodyFit,
+      categorySlugs: activeProduct.category_slugs || [activeProduct.category_slug],
+      variantSizes: fitSizes.length > 0 ? fitSizes : activeProduct.sizes,
+    });
+  }, [activeProduct, bodyFit]);
+
+  useEffect(() => {
+    if (b2bSizeOptions.length === 0) return;
+    setSizeBreakdown((prev) => {
+      const next: Record<string, number> = {};
+      for (const size of b2bSizeOptions) {
+        next[size] = Math.max(0, Math.floor(Number(prev[size] || 0)));
+      }
+      return next;
+    });
+  }, [b2bSizeOptions]);
+
   // Corporate Shipping Details & Order Summary Form
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
@@ -234,12 +252,27 @@ export const B2BView: React.FC<B2BViewProps> = ({
     onActiveProductChange?.(Boolean(activeProduct) && !showCheckoutSummary && !submittedId);
   }, [activeProduct, showCheckoutSummary, submittedId, onActiveProductChange]);
 
-  const getCategoryName = (cat: CategoryRecord): string => {
-    if (region.code === 'no') return cat.name_no;
-    if (region.code === 'it') return cat.name_it;
-    if (region.code === 'vn') return cat.name_vn;
-    return cat.name_en;
-  };
+  const getCategoryName = (cat: CategoryRecord): string => localizedCategoryName(cat, region.code);
+
+  useEffect(() => {
+    if (!activeProduct?.slug) return;
+    if ((activeProduct.variants || []).length > 0) return;
+    let cancelled = false;
+    fetch(`/api/storefront/product/${encodeURIComponent(activeProduct.slug)}?region=${region.code}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.product) return;
+        setActiveProduct((prev) =>
+          prev && prev.slug === data.product.slug ? { ...prev, ...data.product } : prev
+        );
+      })
+      .catch(() => {
+        /* keep catalog product if detail fetch fails */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProduct?.slug, activeProduct?.variants?.length, region.code]);
 
   const b2bVisibleCategories = useMemo(
     () =>
@@ -444,12 +477,12 @@ export const B2BView: React.FC<B2BViewProps> = ({
         className="fixed top-16 left-0 right-0 h-[2px] bg-[#142B4E] z-30 pointer-events-none"
       />
       {/* Top Portal Banner */}
-      <div className="border-b border-black/10 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="border-b border-black/10 py-3.5 mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
           <div className="text-[11px] uppercase tracking-[0.18em] text-neutral-500">
             {region.name} · {copy.b2b.exclusiveNote}
           </div>
-          <h1 className="text-xl sm:text-2xl font-medium uppercase tracking-[0.12em] text-[#1A1A1A] mt-0.5">
+          <h1 className="text-[11px] sm:text-xs font-medium uppercase tracking-[0.14em] text-[#1A1A1A] mt-0.5 leading-snug">
             {copy.b2b.portalTitle}
           </h1>
         </div>
@@ -473,7 +506,15 @@ export const B2BView: React.FC<B2BViewProps> = ({
               </span>
             </button>
           )}
-          {!showCheckoutSummary && !activeProduct && (
+          {activeProduct && !showCheckoutSummary ? (
+            <button
+              type="button"
+              onClick={() => setActiveProduct(null)}
+              className="px-4 py-2 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white text-xs uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              {copy.b2b.backToRetailPartners}
+            </button>
+          ) : !showCheckoutSummary && !activeProduct ? (
             <button
               type="button"
               onClick={() => openEnquiryForm()}
@@ -481,7 +522,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
             >
               Direct B2B Proposal Form
             </button>
-          )}
+          ) : null}
           {b2bCartItems.length > 0 && !showCheckoutSummary && (
             <button
               type="button"
@@ -721,19 +762,6 @@ export const B2BView: React.FC<B2BViewProps> = ({
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setActiveProduct(null)}
-                aria-label={copy.b2b.backToShirtCatalog}
-                className="group inline-flex items-center h-8 max-w-[min(80vw,280px)] bg-white border border-black/10 text-[#142B4E] overflow-hidden cursor-pointer"
-              >
-                <span className="w-8 h-8 shrink-0 flex items-center justify-center">
-                  <ChevronLeft className="w-4 h-4" />
-                </span>
-                <span className="max-w-0 opacity-0 group-hover:max-w-[240px] group-hover:opacity-100 group-focus-visible:max-w-[240px] group-focus-visible:opacity-100 transition-all duration-300 ease-out overflow-hidden whitespace-nowrap pr-0 group-hover:pr-3 group-focus-visible:pr-3 text-[11px] uppercase tracking-wider font-medium">
-                  {copy.b2b.backToShirtCatalog}
-                </span>
-              </button>
               {/* Quick Scroll Section Pills */}
               <div className="hidden md:flex items-center gap-1.5 text-[11px]">
                 <button
@@ -815,7 +843,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
                 >
                   <ProductGalleryMedia
                     src={imgUrl}
-                    alt={`${activeProduct.title} ${idx + 1}`}
+                    alt={`${formatStorefrontProductTitle(activeProduct.title, region.code)} ${idx + 1}`}
                     className="absolute inset-0 w-full h-full hover:scale-[1.02] transition-transform duration-300"
                     fitClassName="object-cover object-center"
                   />
@@ -827,7 +855,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
             <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-4">
               <div>
                 <h2 className="text-lg font-medium uppercase tracking-wide text-[#1A1A1A]">
-                  {activeProduct.title}
+                  {formatStorefrontProductTitle(activeProduct.title, region.code)}
                 </h2>
                 <p className="text-xs text-neutral-500 mt-1">
                   {activeProduct.sku} · {activeProduct.fabric_spec}
@@ -851,7 +879,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
                 </span>
               </div>
 
-              {/* 2-Column Size Breakdown Matrix (S/37 .. 3XL/48) */}
+              {/* Size breakdown follows the website size guide for the selected fit */}
               <div ref={qtySectionRef} className="border border-black/15 p-4 space-y-3 bg-white">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider">
@@ -869,7 +897,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {B2B_SIZES.map((sz) => (
+                  {b2bSizeOptions.map((sz) => (
                     <div key={sz} className="flex items-center justify-between border border-black/10 px-3 py-2 bg-[#FAFAFA]">
                       <label htmlFor={`b2b-sz-${sz}`} className="text-xs font-mono-tabular font-medium">
                         {sz}
@@ -1074,12 +1102,12 @@ export const B2BView: React.FC<B2BViewProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <img
                     src={activeProduct.primary_image}
-                    alt={activeProduct.title}
+                    alt={formatStorefrontProductTitle(activeProduct.title, region.code)}
                     referrerPolicy="no-referrer"
                     className="w-9 h-9 object-cover bg-[#E6E6E6]"
                   />
                   <div>
-                    <div className="font-semibold uppercase truncate">{activeProduct.title}</div>
+                    <div className="font-semibold uppercase truncate">{formatStorefrontProductTitle(activeProduct.title, region.code)}</div>
                     <div className="text-[11px] font-mono-tabular text-neutral-600">
                       {moqSummary.totalPieces} pcs · {tierInfo.tierLabel} · {bodyFit}
                       {batches.length > 0 && ` · ${batches.length} colour(s) saved`}

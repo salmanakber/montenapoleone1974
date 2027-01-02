@@ -761,6 +761,7 @@ export interface EmailLogRecord {
     | 'shipping_tracking'
     | 'review_request'
     | 'abandoned_cart'
+    | 'admin_new_order'
     | 'test';
   subject: string;
   html_preview: string;

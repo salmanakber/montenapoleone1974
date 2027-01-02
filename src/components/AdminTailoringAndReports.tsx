@@ -32,7 +32,7 @@ import type {
   TailoringZoneKey,
 } from '../types.ts';
 import { code128Svg } from '../utils/barcode.ts';
-import { formatRegionalPrice } from '../utils/commerce.ts';
+import { formatAdminOrderPlacedAt, formatRegionalPrice } from '../utils/commerce.ts';
 import { Globe3DMap } from './Globe3DMap.tsx';
 
 const TAILOR_ZONE_ROWS: Array<{
@@ -709,7 +709,7 @@ export const OrderDetailModal: React.FC<{
           <div>
             <div class="brand">Monte Napoleone 1974</div>
             <h1>Order work sheet</h1>
-            <div class="meta">${order.is_b2b ? 'B2B' : 'B2C'} · ${escapeHtml(order.region_code.toUpperCase())} · ${escapeHtml(order.created_at)}</div>
+            <div class="meta">${order.is_b2b ? 'B2B' : 'B2C'} · ${escapeHtml(order.region_code.toUpperCase())} · Placed ${escapeHtml(formatAdminOrderPlacedAt(order.created_at))}</div>
           </div>
           <div class="right">
             <div class="onum">${escapeHtml(order.order_number)}</div>
@@ -776,7 +776,7 @@ export const OrderDetailModal: React.FC<{
               Order {order.order_number}
             </h2>
             <p className="text-[11px] text-neutral-500">
-              {order.region_code.toUpperCase()} ({order.currency_code}) · Placed {order.created_at}
+              {order.region_code.toUpperCase()} ({order.currency_code}) · Placed {formatAdminOrderPlacedAt(order.created_at)}
               {order.is_b2b ? ' · B2B' : ' · B2C'}
             </p>
           </div>

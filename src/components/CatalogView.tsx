@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import type { CategoryRecord, Product, RegionConfig } from '../types.ts';
 import type { RegionCopy } from '../i18n/translations.ts';
-import { productMatchesCategories } from '../utils/commerce.ts';
+import { localizedCategoryName, productMatchesCategories } from '../utils/commerce.ts';
 import { ProductHoverCard } from './ProductHoverCard.tsx';
 
 interface CatalogViewProps {
@@ -44,12 +44,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     carouselRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' });
   };
 
-  const getCategoryName = (cat: CategoryRecord): string => {
-    if (region.code === 'no') return cat.name_no;
-    if (region.code === 'it') return cat.name_it;
-    if (region.code === 'vn') return cat.name_vn;
-    return cat.name_en;
-  };
+  const getCategoryName = (cat: CategoryRecord): string => localizedCategoryName(cat, region.code);
 
   const visibleCategories = useMemo(
     () => categories.filter((c) => c.active !== false && c.scope !== 'b2b'),

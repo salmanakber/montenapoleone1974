@@ -42,6 +42,7 @@ import {
   buildWixAuthorizeUrl,
   createDhlWaybillNumber,
   dispatchAbandonedCartEmail,
+  dispatchAdminNewOrderEmail,
   dispatchLocalizedOrderEmail,
   exchangeGoogleOAuthCode,
   exchangeWixOAuthCode,
@@ -101,6 +102,8 @@ import {
   OWNER_PERMISSIONS,
   parseWooCommerceCsv,
   parseWordPressCategoriesXml,
+  formatStorefrontProductTitle,
+  resolveListingStockQty,
   resolveOrderDiscounts,
   resolveWooCategorySegment,
   slugifyCategoryName,
@@ -464,6 +467,45 @@ const upload = multer({
 function parseRegion(raw: unknown): RegionCode {
   if (raw === 'no' || raw === 'it' || raw === 'vn' || raw === 'en') return raw;
   return 'en';
+}
+
+function loadListingStockByProduct(regionCode: RegionCode): Map<number, number[]> {
+  const stockCol =
+    regionCode === 'no' ? 'stock_no' : regionCode === 'it' ? 'stock_it' : regionCode === 'vn' ? 'stock_vn' : 'stock_en';
+  const rows = db
+    .prepare(`SELECT product_id, ${stockCol} AS stock FROM product_variants WHERE active = 1`)
+    .all() as Array<{ product_id: number; stock: number }>;
+  const map = new Map<number, number[]>();
+  for (const row of rows) {
+    const pid = Number(row.product_id);
+    const list = map.get(pid) || [];
+    list.push(Number(row.stock));
+    map.set(pid, list);
+  }
+  return map;
+}
+
+function checkoutCartFingerprint(
+  items: Array<{
+    productId?: number;
+    quantity?: number;
+    tailoring?: { fit?: string; size?: string };
+  }>
+): string {
+  return items
+    .map((item) => {
+      const productId = Number(item.productId || 0);
+      const quantity = Math.max(1, Math.floor(Number(item.quantity || 1)));
+      const fit = String(item.tailoring?.fit || '')
+        .trim()
+        .toLowerCase();
+      const size = String(item.tailoring?.size || '')
+        .trim()
+        .toLowerCase();
+      return `${productId}:${quantity}:${fit}:${size}`;
+    })
+    .sort()
+    .join('|');
 }
 
 function hydrateRegion(row: Record<string, unknown>): RegionConfig {
@@ -1178,6 +1220,7 @@ app.get('/api/storefront/bootstrap', (req, res) => {
   const topSellerSet = new Set(topSellerSkus);
   const starSellerSet = new Set(topSellerSkus.slice(0, 3));
 
+  const listingStockByProduct = loadListingStockByProduct(regionCode);
   const products = productRows.map((p) => {
     const categorySlugs = parseCategorySlugs(p.category_slug, p.category_slugs_json);
     const pid = Number(p.id);
@@ -1209,12 +1252,12 @@ app.get('/api/storefront/bootstrap', (req, res) => {
       cuffs: JSON.parse(String(p.cuffs_json)) as string[],
       sizes: JSON.parse(String(p.sizes_json)) as string[],
       active: Boolean(p.active),
-      title: String(p.title),
+      title: formatStorefrontProductTitle(String(p.title), regionCode),
       subtitle: String(p.subtitle),
       description: String(p.description || ''),
       price: Number(p.price),
       compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
-      stock_qty: Number(p.stock_qty),
+      stock_qty: resolveListingStockQty(Number(p.stock_qty), listingStockByProduct.get(pid) || []),
       warehouse_location: String(p.warehouse_location),
       delivery_note: String(p.delivery_note),
       seo_title: String(p.seo_title || ''),
@@ -1307,6 +1350,10 @@ app.get('/api/storefront/product/:slug', (req, res) => {
     stock_vn: Number(v.stock_vn),
     active: Boolean(v.active),
   }));
+  const listingStock = resolveListingStockQty(
+    Number(p.stock_qty),
+    variants.map((v) => Number(v[`stock_${regionCode}` as keyof typeof v]))
+  );
   const categorySlugs = parseCategorySlugs(p.category_slug, p.category_slugs_json);
   const rStats = db
     .prepare(
@@ -1334,12 +1381,12 @@ app.get('/api/storefront/product/:slug', (req, res) => {
       cuffs: JSON.parse(String(p.cuffs_json)) as string[],
       sizes: JSON.parse(String(p.sizes_json)) as string[],
       active: Boolean(p.active),
-      title: String(p.title),
+      title: formatStorefrontProductTitle(String(p.title), regionCode),
       subtitle: String(p.subtitle),
       description: String(p.description),
       price: Number(p.price),
       compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
-      stock_qty: Number(p.stock_qty),
+      stock_qty: listingStock,
       warehouse_location: String(p.warehouse_location),
       delivery_note: String(p.delivery_note),
       seo_title: String(p.seo_title || ''),
@@ -1615,6 +1662,42 @@ app.post('/api/checkout/orders', async (req, res) => {
   }
 
   const requestOrigin = resolveRequestOrigin(req);
+  const incomingFingerprint = checkoutCartFingerprint(
+    rawItems as Array<{ productId?: number; quantity?: number; tailoring?: { fit?: string; size?: string } }>
+  );
+  const recentOrders = db
+    .prepare(
+      `SELECT id, order_number, created_at, items_json, payment_method, payment_status, order_status
+       FROM orders
+       WHERE LOWER(customer_email) = LOWER(?)
+         AND order_status != 'cancelled'
+         AND created_at >= datetime('now', '-3 minutes')
+       ORDER BY id DESC`
+    )
+    .all(customerEmail) as Array<{
+    id: number;
+    order_number: string;
+    created_at: string;
+    items_json: string;
+    payment_method: string;
+    payment_status: string;
+    order_status: string;
+  }>;
+  for (const recent of recentOrders) {
+    let recentItems: Array<{ productId?: number; quantity?: number; tailoring?: { fit?: string; size?: string } }> = [];
+    try {
+      recentItems = JSON.parse(String(recent.items_json || '[]'));
+    } catch {
+      recentItems = [];
+    }
+    if (checkoutCartFingerprint(recentItems) === incomingFingerprint) {
+      res.status(409).json({
+        error: `This order was already placed as ${recent.order_number} on ${recent.created_at} UTC. A second copy was not created.`,
+        orderNumber: recent.order_number,
+      });
+      return;
+    }
+  }
 
   const transaction = db.transaction(() => {
     const seqRow = db.prepare('SELECT COALESCE(MAX(id), 0) + 1001 AS nextNum FROM orders').get() as {
@@ -1939,6 +2022,11 @@ app.post('/api/checkout/orders', async (req, res) => {
       items: hydratedOrder.items,
       origin,
     });
+
+    await dispatchAdminNewOrderEmail({
+      order: hydratedOrder as unknown as Parameters<typeof dispatchAdminNewOrderEmail>[0]['order'],
+      region,
+    }).catch(() => null);
 
     // Only confirm by email once money is settled (bank awaiting transfer counts as placed).
     // Vipps/Stripe/PayPal emails fire after provider return verifies payment.
@@ -2272,19 +2360,21 @@ app.post('/api/ai/chat', async (req, res) => {
   const promoRules = getPromoRules();
   const bulkRules = getBulkDiscountSettings();
 
+  const listingStockByProduct = loadListingStockByProduct(regionCode);
   const agentProducts: AgentCatalogProduct[] = products.map((p) => {
     const categorySlugs = parseCategorySlugs(p.category_slug, p.category_slugs_json);
+    const pid = Number(p.id);
     return {
-      id: Number(p.id),
+      id: pid,
       slug: String(p.slug),
       sku: String(p.sku),
-      title: String(p.title),
+      title: formatStorefrontProductTitle(String(p.title), regionCode),
       category_slug: categorySlugs[0] || String(p.category_slug),
       category_slugs: categorySlugs,
       fabric_spec: String(p.fabric_spec),
       price: Number(p.price),
       primary_image: String(p.primary_image),
-      stock_qty: Number(p.stock_qty),
+      stock_qty: resolveListingStockQty(Number(p.stock_qty), listingStockByProduct.get(pid) || []),
       preorder_allowed: Boolean(p.preorder_allowed),
       sizes: JSON.parse(String(p.sizes_json || '[]')) as string[],
     };
@@ -4318,6 +4408,7 @@ app.get('/api/admin/orders', requirePermission('manage_orders'), (_req, res) => 
     orders: rows.map((r) => ({
       ...r,
       is_b2b: Boolean(r.is_b2b),
+      created_at: String(r.created_at || ''),
       items: JSON.parse(String(r.items_json)),
     })),
   });

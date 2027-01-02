@@ -21,6 +21,7 @@ import type {
   TopBannerSettings,
 } from '../types.ts';
 import type { RegionCopy } from '../i18n/translations.ts';
+import { localizedCategoryName } from '../utils/commerce.ts';
 
 export type AppView =
   | 'home'
@@ -185,12 +186,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const solidHeader = !isTransparentOverHero || scrolled || regionOpen || b2cOpen || drawerOpen;
   const floatingStickyBar = scrolled && !regionOpen && !b2cOpen && !drawerOpen;
 
-  const getCategoryName = (cat: CategoryRecord): string => {
-    if (region.code === 'no') return cat.name_no;
-    if (region.code === 'it') return cat.name_it;
-    if (region.code === 'vn') return cat.name_vn;
-    return cat.name_en;
-  };
+  const getCategoryName = (cat: CategoryRecord): string => localizedCategoryName(cat, region.code);
 
   const getMenuTitle = (item: MenuItemRecord): string => {
     if (region.code === 'no') return item.title_no;

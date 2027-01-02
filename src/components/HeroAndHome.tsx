@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Ruler } from 'lucide-react';
 import type { HeroSlideRecord, HomePageSettings, Product, RegionCode, RegionConfig } from '../types.ts';
 import type { RegionCopy } from '../i18n/translations.ts';
-import { DEFAULT_HOME_PAGE_SETTINGS, formatRegionalPrice } from '../utils/commerce.ts';
+import { DEFAULT_HOME_PAGE_SETTINGS, formatRegionalPrice, formatStorefrontProductTitle } from '../utils/commerce.ts';
 import { resolveListingImage } from '../utils/productGallery.ts';
 
 interface HeroAndHomeProps {
@@ -343,13 +343,13 @@ export const HeroAndHome: React.FC<HeroAndHomeProps> = ({
                   <div className="relative aspect-[3/4] w-full bg-[#E6E6E6] overflow-hidden">
                     <img
                       src={resolveListingImage(product) || product.primary_image}
-                      alt={product.title}
+                      alt={formatStorefrontProductTitle(product.title, region.code)}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     />
                   </div>
                   <h3 className="mt-2 text-xs font-medium uppercase tracking-wide text-[#1A1A1A] group-hover:underline line-clamp-2">
-                    {product.title}
+                    {formatStorefrontProductTitle(product.title, region.code)}
                   </h3>
                   <div className="mt-0.5 flex items-center gap-2 text-xs font-mono-tabular text-neutral-700">
                     <span>{formatRegionalPrice(product.price, region.code)}</span>

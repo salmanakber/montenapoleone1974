@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CategoryRecord, Product, RegionConfig } from '../types.ts';
 import type { RegionCopy } from '../i18n/translations.ts';
+import { localizedCategoryName } from '../utils/commerce.ts';
 
 interface PdpCategoryBarProps {
   categories: CategoryRecord[];
@@ -13,10 +14,7 @@ interface PdpCategoryBarProps {
 }
 
 function categoryName(cat: CategoryRecord, region: RegionConfig): string {
-  if (region.code === 'no') return cat.name_no;
-  if (region.code === 'it') return cat.name_it;
-  if (region.code === 'vn') return cat.name_vn;
-  return cat.name_en;
+  return localizedCategoryName(cat, region.code);
 }
 
 export const PdpCategoryBar: React.FC<PdpCategoryBarProps> = ({

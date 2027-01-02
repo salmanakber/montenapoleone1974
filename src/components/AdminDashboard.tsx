@@ -82,6 +82,7 @@ import {
   DEFAULT_STAFF_PERMISSIONS,
   DEFAULT_HOME_PAGE_SETTINGS,
   DEFAULT_TOP_BANNER_SETTINGS,
+  formatAdminOrderPlacedAt,
   formatRegionalPrice,
   hasPermission,
   isWooCommerceCsvHeader,
@@ -1888,6 +1889,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div className="text-[11px] text-neutral-500 mt-0.5 truncate">
                               {o.customer_name || o.customer_email} · {o.currency_code}{' '}
                               {Number(o.total).toFixed(0)}
+                            </div>
+                            <div className="text-[11px] text-neutral-400 mt-0.5">
+                              Placed {formatAdminOrderPlacedAt(o.created_at)}
                             </div>
                           </button>
                         ))
@@ -3971,8 +3975,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="space-y-3">
                     {pagedOrders.map((ord) => {
                       const isChecked = selectedOrderIds.includes(ord.id);
+                      const isNewOrder = ord.order_status === 'pending';
                       return (
-                        <div key={ord.id} className="border border-neutral-200 bg-white p-5 space-y-3">
+                        <div
+                          key={ord.id}
+                          className={`border p-5 space-y-3 ${
+                            isNewOrder
+                              ? 'border-[#cfe8c6] bg-[#f3faf0]'
+                              : 'border-neutral-200 bg-white'
+                          }`}
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3">
                             <div className="flex items-center gap-2.5 flex-wrap">
                               <input
@@ -3990,6 +4002,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 }}
                               />
                               <span className="font-mono-tabular font-semibold text-sm">{ord.order_number}</span>
+                              {isNewOrder && (
+                                <span className="px-1.5 py-0.5 bg-[#dcefd4] text-[#2f6b2a] text-[10px] font-semibold uppercase">
+                                  New
+                                </span>
+                              )}
                               {ord.is_b2b && (
                                 <span className="px-1.5 py-0.5 bg-[#C5A059] text-white text-[10px] font-semibold uppercase">
                                   B2B
@@ -4006,6 +4023,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <span className="text-neutral-300">·</span>
                               <span className="text-xs text-neutral-500">
                                 {ord.shipping_city}, {ord.shipping_country}
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span className="text-xs font-medium text-[#142B4E]">
+                                Placed {formatAdminOrderPlacedAt(ord.created_at)}
                               </span>
                             </div>
 

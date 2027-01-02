@@ -276,6 +276,61 @@ export function deliveryDaysForStock(stockQty: number, quantity = 1): 7 | 14 {
   return isLinePreorder(stockQty, quantity) ? PREORDER_DELIVERY_DAYS : IN_STOCK_DELIVERY_DAYS;
 }
 
+export function formatNorwegianCheckTitle(title: string): string {
+  const value = String(title || '');
+  if (
+    !/(?:^|[^\p{L}])(?:rutete|rutet|rutemønster|rutemonster|hvitrutete|rute)(?:$|[^\p{L}])/iu.test(value)
+  ) {
+    return value;
+  }
+  return value
+    .replace(/\s+OG\s+/gi, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function formatStorefrontProductTitle(title: string, regionCode: RegionCode): string {
+  return regionCode === 'no' ? formatNorwegianCheckTitle(title) : String(title || '');
+}
+
+export function localizedCategoryName(
+  cat: { slug?: string; name_en: string; name_no: string; name_it: string; name_vn: string },
+  regionCode: RegionCode
+): string {
+  if (regionCode === 'vn') {
+    const slug = String(cat.slug || '').toLowerCase();
+    if (slug.includes('pique') || /pique/i.test(cat.name_en) || /pique/i.test(cat.name_vn)) {
+      return 'Áo Polo';
+    }
+    if (slug.includes('stretch') || /stretch/i.test(cat.name_en) || /stretch/i.test(cat.name_vn)) {
+      return 'Áo vai co giãn';
+    }
+    return cat.name_vn;
+  }
+  if (regionCode === 'no') return cat.name_no;
+  if (regionCode === 'it') return cat.name_it;
+  return cat.name_en;
+}
+
+export function englishCollarCuffHint(optionType: 'collar' | 'cuff', name: string, fallback = ''): string {
+  const key = String(name || '')
+    .trim()
+    .toLowerCase();
+  if (optionType === 'collar') {
+    if (key === 'spread') return 'For business shirts';
+    if (key === 'semi spread') return 'For business shirts';
+    if (key === 'button down') return 'For casual shirts';
+    if (key === 'cutaway') return 'For casual and formal shirts';
+  }
+  if (optionType === 'cuff') {
+    if (key === 'angle') return 'Single-button angled cuff';
+    if (key === 'modern') return 'Two-button square cuff';
+    if (key === 'rounded') return 'Single-button rounded cuff';
+    if (key === 'single french') return 'French cuff for cufflinks';
+  }
+  return fallback;
+}
+
 export function evaluateStockState(
   stockQty: number,
   _preorderAllowed: boolean
@@ -283,6 +338,42 @@ export function evaluateStockState(
   if (stockQty > 5) return 'in_stock';
   if (stockQty > 0) return 'low_stock';
   return 'preorder';
+}
+
+/**
+ * Catalog/listing stock is a per-size quantity, never the sum of every size.
+ * When variants exist, show the highest single-size on-hand qty.
+ */
+export function resolveListingStockQty(
+  localizationStock: number,
+  variantStocks: Array<number | null | undefined> = []
+): number {
+  const fallback = Math.max(0, Math.floor(Number(localizationStock) || 0));
+  const stocks = variantStocks
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value))
+    .map((value) => Math.max(0, Math.floor(value)));
+  if (stocks.length === 0) return fallback;
+  return Math.max(...stocks);
+}
+
+/** Admin order timestamps are stored as UTC `YYYY-MM-DD HH:MM:SS`. */
+export function formatAdminOrderPlacedAt(raw: string | null | undefined): string {
+  const value = String(raw || '').trim();
+  if (!value) return 'Date unavailable';
+  const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: 'UTC',
+  })} UTC`;
 }
 
 export function calculateDhlShippingCost(
@@ -1571,9 +1662,9 @@ export function parseWooCommerceCsv(
       } else if (varPrices.length > 0 && r.salePrice === null && Math.min(...varPrices) < r.regularPrice) {
         r.salePrice = Math.min(...varPrices);
       }
-      const sumStock = r.variations.reduce((sum, v) => sum + v.stockQty, 0);
-      if (r.stockQty === 0 || sumStock > 0) {
-        r.stockQty = sumStock;
+      const listingStock = r.variations.reduce((max, v) => Math.max(max, Math.max(0, Number(v.stockQty) || 0)), 0);
+      if (r.stockQty === 0 || listingStock > 0) {
+        r.stockQty = listingStock;
       }
     }
     if (r.sizes.length === 0) {

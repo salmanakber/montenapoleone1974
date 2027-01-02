@@ -1,5 +1,5 @@
 import type { OrderRecord, RegionCode, RegionConfig } from '../types.ts';
-import { formatRegionalPrice } from './commerce.ts';
+import { formatAdminOrderPlacedAt, formatRegionalPrice } from './commerce.ts';
 
 export type OrderEmailTemplateType = 'order_confirmation' | 'shipping_tracking' | 'review_request';
 
@@ -423,6 +423,70 @@ export function buildOrderEmailTemplate(params: {
   ].filter(Boolean);
 
   return { subject, html, text: textLines.join('\n\n') };
+}
+
+export function buildAdminNewOrderEmail(params: {
+  order: OrderRecord;
+  region: Pick<RegionConfig, 'code' | 'name' | 'currency_code'>;
+}): { subject: string; html: string; text: string } {
+  const { order, region } = params;
+  const placedAt = formatAdminOrderPlacedAt(order.created_at);
+  const subject = `New order ${order.order_number} · ${order.customer_name}`;
+  const itemLines = (order.items || []).map((item) => {
+    const fit = item.tailoring?.fit || '';
+    const size = item.tailoring?.size || '';
+    return `${item.title} · SKU ${item.sku} · ${fit} · ${size} · qty ${item.quantity}`;
+  });
+  const htmlItems = itemLines
+    .map(
+      (line) =>
+        `<tr><td style="padding:8px 0;border-bottom:1px solid #ececec;font-size:13px;color:#1a1a1a;">${escHtml(
+          line
+        )}</td></tr>`
+    )
+    .join('');
+  const html = `<!doctype html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:0;background:#F4F5F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1A1A1A;">
+  <div style="max-width:640px;margin:28px auto;background:#ffffff;border:1px solid #E5E7EB;">
+    <div style="background:#142B4E;color:#ffffff;padding:24px 28px;text-align:center;">
+      <div style="font-size:18px;letter-spacing:0.18em;text-transform:uppercase;font-weight:600;">MONTE NAPOLEONE 1974</div>
+      <div style="font-size:11px;letter-spacing:0.12em;margin-top:8px;">Admin new-order alert</div>
+    </div>
+    <div style="padding:28px;">
+      <h1 style="margin:0 0 12px;font-size:20px;color:#142B4E;">New order ${escHtml(order.order_number)}</h1>
+      <p style="font-size:14px;line-height:1.6;margin:0 0 16px;">A customer just placed an order on the website.</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <tr><td style="padding:4px 0;color:#6B7280;">Placed</td><td style="padding:4px 0;text-align:right;">${escHtml(placedAt)}</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Customer</td><td style="padding:4px 0;text-align:right;">${escHtml(order.customer_name)}</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Email</td><td style="padding:4px 0;text-align:right;">${escHtml(order.customer_email)}</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Phone</td><td style="padding:4px 0;text-align:right;">${escHtml(order.customer_phone)}</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Region</td><td style="padding:4px 0;text-align:right;">${escHtml(region.name)} (${escHtml(order.currency_code)})</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Payment</td><td style="padding:4px 0;text-align:right;">${escHtml(order.payment_method)} · ${escHtml(order.payment_status)}</td></tr>
+        <tr><td style="padding:4px 0;color:#6B7280;">Ship to</td><td style="padding:4px 0;text-align:right;">${escHtml(
+          `${order.shipping_address}, ${order.shipping_postal_code} ${order.shipping_city}, ${order.shipping_country}`
+        )}</td></tr>
+        <tr><td style="padding:10px 0 0;border-top:2px solid #142B4E;font-weight:700;">Total</td><td style="padding:10px 0 0;border-top:2px solid #142B4E;text-align:right;font-weight:700;">${escHtml(
+          formatRegionalPrice(order.total, order.region_code)
+        )}</td></tr>
+      </table>
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.12em;color:#6B7280;margin:22px 0 8px;">Items</div>
+      <table style="width:100%;border-collapse:collapse;">${htmlItems}</table>
+    </div>
+  </div>
+</body>
+</html>`;
+  const text = [
+    `MONTE NAPOLEONE 1974 — New order ${order.order_number}`,
+    `Placed: ${placedAt}`,
+    `Customer: ${order.customer_name} <${order.customer_email}> ${order.customer_phone}`,
+    `Payment: ${order.payment_method} · ${order.payment_status}`,
+    `Ship to: ${order.shipping_address}, ${order.shipping_postal_code} ${order.shipping_city}, ${order.shipping_country}`,
+    ...itemLines,
+    `Total: ${formatRegionalPrice(order.total, order.region_code)}`,
+  ].join('\n');
+  return { subject, html, text };
 }
 
 export interface AbandonedCartEmailItem {

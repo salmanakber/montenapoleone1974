@@ -12,6 +12,7 @@ import type {
 import { calculateDhlShippingCost, generateBankReference } from '../src/utils/commerce.ts';
 import {
   buildAbandonedCartEmailTemplate,
+  buildAdminNewOrderEmail,
   buildOrderEmailTemplate,
   type AbandonedCartEmailItem,
   type OrderEmailTemplateType,
@@ -880,6 +881,123 @@ export async function dispatchLocalizedOrderEmail(params: {
   );
 
   return { status, providerId, subject, errorMessage };
+}
+
+function getAdminOrderNotifyEmails(): string[] {
+  const rows = db
+    .prepare(`SELECT email, role, permissions_json FROM users WHERE role IN ('owner', 'staff') AND active = 1`)
+    .all() as Array<{ email: string; role: string; permissions_json: string }>;
+  const emails = new Set<string>();
+  for (const row of rows) {
+    const email = String(row.email || '')
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (row.role === 'owner') {
+      emails.add(email);
+      continue;
+    }
+    try {
+      const permissions = JSON.parse(String(row.permissions_json || '{}')) as { manage_orders?: boolean };
+      if (permissions.manage_orders) emails.add(email);
+    } catch {
+      // skip staff with unreadable permissions
+    }
+  }
+  return Array.from(emails);
+}
+
+export async function dispatchAdminNewOrderEmail(params: {
+  order: OrderRecord;
+  region: RegionConfig;
+}): Promise<{
+  status: 'sent' | 'sandbox_logged' | 'error';
+  recipients: string[];
+}> {
+  const { subject, html, text } = buildAdminNewOrderEmail({
+    order: params.order,
+    region: params.region,
+  });
+  const apiKey = getResolvedSecret('RESEND_API_KEY');
+  const fromEmail =
+    getResolvedSecret('RESEND_FROM_EMAIL') || 'Monte Napoleone 1974 <orders@montenapoleone1974.com>';
+  const recipients = getAdminOrderNotifyEmails();
+
+  if (recipients.length === 0) {
+    db.prepare(
+      `INSERT INTO email_logs (
+        order_number, recipient_email, region_code, template_type, subject, html_preview, status, provider_id, error_message
+      ) VALUES (?, ?, ?, 'admin_new_order', ?, ?, 'error', NULL, ?)`
+    ).run(
+      params.order.order_number,
+      'admin@unconfigured',
+      params.order.region_code,
+      subject,
+      html,
+      'No active owner/staff admin email is configured for new-order alerts.'
+    );
+    return { status: 'error', recipients };
+  }
+
+  let overall: 'sent' | 'sandbox_logged' | 'error' = apiKey ? 'sent' : 'sandbox_logged';
+  for (const recipient of recipients) {
+    let status: 'sent' | 'sandbox_logged' | 'error' = 'sandbox_logged';
+    let providerId: string | null = null;
+    let errorMessage: string | null = null;
+
+    if (!apiKey) {
+      status = 'sandbox_logged';
+      errorMessage = 'RESEND_API_KEY not configured in Admin API Vault — admin new-order alert archived locally.';
+    } else {
+      try {
+        const resp = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromEmail,
+            to: [recipient],
+            subject,
+            html,
+            text,
+          }),
+        });
+        const json = (await resp.json().catch(() => ({}))) as { id?: string; message?: string };
+        if (!resp.ok) {
+          status = 'error';
+          errorMessage = json.message || `Resend HTTP ${resp.status}`;
+        } else {
+          status = 'sent';
+          providerId = json.id || null;
+        }
+      } catch (err) {
+        status = 'error';
+        errorMessage = err instanceof Error ? err.message : 'Resend network error';
+      }
+    }
+
+    if (status === 'error') overall = 'error';
+    else if (status === 'sandbox_logged' && overall === 'sent') overall = 'sandbox_logged';
+
+    db.prepare(
+      `INSERT INTO email_logs (
+        order_number, recipient_email, region_code, template_type, subject, html_preview, status, provider_id, error_message
+      ) VALUES (?, ?, ?, 'admin_new_order', ?, ?, ?, ?, ?)`
+    ).run(
+      params.order.order_number,
+      recipient,
+      params.order.region_code,
+      subject,
+      html,
+      status,
+      providerId,
+      errorMessage
+    );
+  }
+
+  return { status: overall, recipients };
 }
 
 export async function dispatchAbandonedCartEmail(params: {

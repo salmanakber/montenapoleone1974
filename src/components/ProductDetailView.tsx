@@ -31,7 +31,9 @@ import {
   computeDefaultSizeMeasurements,
   DEFAULT_TAILORING_SURCHARGE,
   evaluateStockState,
+  englishCollarCuffHint,
   formatRegionalPrice,
+  formatStorefrontProductTitle,
   isLinePreorder,
   resolveOrderedTailoringOptions,
   resolveVariantPriceAndStock,
@@ -882,7 +884,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 className="text-[16px] font-light uppercase text-[#989797] leading-[1.35]"
                 style={{ fontFamily: 'Figtree, serif' }}
               >
-                {product.title}
+                {formatStorefrontProductTitle(product.title, region.code)}
               </h1>
               <p
                 className="text-[13px] font-light mt-0.5"
@@ -1139,7 +1141,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 >
                   {orderedCollars.map((c) => {
                     const selected = collar === c.name;
-                    const hint = c.subtitle || COLLAR_META[c.name]?.hint || '';
+                    const hint =
+                      region.code === 'en'
+                        ? englishCollarCuffHint('collar', c.name, c.subtitle || COLLAR_META[c.name]?.hint || '')
+                        : c.subtitle || COLLAR_META[c.name]?.hint || '';
                     return (
                       <button
                         key={c.name}
@@ -1225,7 +1230,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <div data-testid="pdp-cuff-grid" className="grid grid-cols-2 gap-2">
                     {orderedCuffs.map((cf) => {
                       const selected = cuff === cf.name;
-                      const subtitle = cf.subtitle || CUFF_SPECS[cf.name]?.subtitle;
+                      const subtitle =
+                        region.code === 'en'
+                          ? englishCollarCuffHint('cuff', cf.name, cf.subtitle || CUFF_SPECS[cf.name]?.subtitle || '')
+                          : cf.subtitle || CUFF_SPECS[cf.name]?.subtitle;
                       return (
                         <button
                           key={cf.name}
@@ -1577,7 +1585,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     id="pdp-reviews-modal-title"
                     className="text-base sm:text-lg font-medium uppercase tracking-wide truncate"
                   >
-                    {product.title}
+                    {formatStorefrontProductTitle(product.title, region.code)}
                   </h2>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-0.5 text-amber-300">
@@ -1817,7 +1825,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold uppercase tracking-wide truncate">
-                  {product.title}
+                  {formatStorefrontProductTitle(product.title, region.code)}
                 </div>
                 <div className="text-[11px] font-mono-tabular text-neutral-500">
                   {fitSizeChosen ? `${fit} · ${size}` : copy.pdp.fitAndSizeRequired.replace('* ', '')} · {collar} · {cuff}
