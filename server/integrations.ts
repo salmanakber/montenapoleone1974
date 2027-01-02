@@ -928,32 +928,8 @@ export function saveConfiguredAdminOrderNotifyEmails(raw: unknown): string[] {
   return emails;
 }
 
-export function getAutomaticAdminOrderNotifyEmails(): string[] {
-  const rows = db
-    .prepare(`SELECT email, role, permissions_json FROM users WHERE role IN ('owner', 'staff') AND active = 1`)
-    .all() as Array<{ email: string; role: string; permissions_json: string }>;
-  const emails = new Set<string>();
-  for (const row of rows) {
-    const email = normalizeNotifyEmail(row.email);
-    if (!email) continue;
-    if (row.role === 'owner') {
-      emails.add(email);
-      continue;
-    }
-    try {
-      const permissions = JSON.parse(String(row.permissions_json || '{}')) as { manage_orders?: boolean };
-      if (permissions.manage_orders) emails.add(email);
-    } catch {
-      // skip staff with unreadable permissions
-    }
-  }
-  return Array.from(emails);
-}
-
 function getAdminOrderNotifyEmails(): string[] {
-  const emails = new Set<string>(getAutomaticAdminOrderNotifyEmails());
-  for (const email of getConfiguredAdminOrderNotifyEmails()) emails.add(email);
-  return Array.from(emails);
+  return getConfiguredAdminOrderNotifyEmails();
 }
 
 export async function dispatchAdminNewOrderEmail(params: {
@@ -983,7 +959,7 @@ export async function dispatchAdminNewOrderEmail(params: {
       params.order.region_code,
       subject,
       html,
-      'No active owner/staff admin email is configured for new-order alerts.'
+      'No alert email is on the admin new-order list.'
     );
     return { status: 'error', recipients };
   }

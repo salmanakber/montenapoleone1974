@@ -43,7 +43,6 @@ import {
   createDhlWaybillNumber,
   dispatchAbandonedCartEmail,
   dispatchAdminNewOrderEmail,
-  getAutomaticAdminOrderNotifyEmails,
   getConfiguredAdminOrderNotifyEmails,
   saveConfiguredAdminOrderNotifyEmails,
   dispatchLocalizedOrderEmail,
@@ -8875,11 +8874,76 @@ app.get('/api/admin/emails', requireStaffOrOwner, (req: AuthedRequest, res) => {
     res.status(403).json({ error: 'Insufficient permissions to inspect email delivery logs.' });
     return;
   }
-  const emails = db.prepare('SELECT * FROM email_logs ORDER BY id DESC LIMIT 80').all();
+  const pageSizeRaw = Number(req.query.pageSize);
+  const pageSize = [10, 20, 50].includes(pageSizeRaw) ? pageSizeRaw : 20;
+  const total = Number(
+    (db.prepare('SELECT COUNT(*) AS c FROM email_logs').get() as { c: number } | undefined)?.c || 0
+  );
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pageRaw = Number(req.query.page);
+  const page = Math.min(totalPages, Math.max(1, Number.isFinite(pageRaw) ? Math.floor(pageRaw) : 1));
+  const emails = db
+    .prepare('SELECT * FROM email_logs ORDER BY id DESC LIMIT ? OFFSET ?')
+    .all(pageSize, (page - 1) * pageSize);
   res.json({
     emails,
+    page,
+    pageSize,
+    total,
+    totalPages,
     resend: getGatewayConfigurationStatus().resend,
   });
+});
+
+app.delete('/api/admin/emails/:id', requireStaffOrOwner, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
+    res.status(403).json({ error: 'Insufficient permissions to delete email logs.' });
+    return;
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    res.status(400).json({ error: 'Valid email log id is required.' });
+    return;
+  }
+  const existing = db.prepare('SELECT id, recipient_email, order_number FROM email_logs WHERE id = ?').get(id) as
+    | { id: number; recipient_email: string; order_number: string | null }
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Email log not found.' });
+    return;
+  }
+  db.prepare('DELETE FROM email_logs WHERE id = ?').run(id);
+  logAudit(
+    user,
+    'EMAIL_LOG_DELETED',
+    String(id),
+    `${existing.recipient_email}${existing.order_number ? ` · ${existing.order_number}` : ''}`
+  );
+  res.json({ ok: true, deleted: 1 });
+});
+
+app.post('/api/admin/emails/bulk-delete', requireStaffOrOwner, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
+    res.status(403).json({ error: 'Insufficient permissions to delete email logs.' });
+    return;
+  }
+  const ids = Array.isArray(req.body?.ids)
+    ? [...new Set(req.body.ids.map((value: unknown) => Number(value)).filter((id: number) => Number.isInteger(id) && id > 0))]
+    : [];
+  if (ids.length === 0) {
+    res.status(400).json({ error: 'Select at least one email log to delete.' });
+    return;
+  }
+  if (ids.length > 100) {
+    res.status(400).json({ error: 'You can delete up to 100 email logs at a time.' });
+    return;
+  }
+  const placeholders = ids.map(() => '?').join(', ');
+  const result = db.prepare(`DELETE FROM email_logs WHERE id IN (${placeholders})`).run(...ids);
+  logAudit(user, 'EMAIL_LOGS_BULK_DELETED', `${result.changes} logs`, ids.join(', '));
+  res.json({ ok: true, deleted: result.changes });
 });
 
 app.get('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedRequest, res) => {
@@ -8890,7 +8954,6 @@ app.get('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedReque
   }
   res.json({
     emails: getConfiguredAdminOrderNotifyEmails(),
-    automaticEmails: getAutomaticAdminOrderNotifyEmails(),
   });
 });
 
@@ -8906,7 +8969,7 @@ app.put('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedReque
   }
   const rawEmails = req.body.emails.map((value: unknown) => String(value || '').trim()).filter(Boolean);
   if (rawEmails.length > 25) {
-    res.status(400).json({ error: 'You can add up to 25 extra new-order alert emails.' });
+    res.status(400).json({ error: 'You can add up to 25 new-order alert emails.' });
     return;
   }
   const invalid = rawEmails.find((value: string) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
@@ -8919,7 +8982,6 @@ app.put('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedReque
   res.json({
     ok: true,
     emails,
-    automaticEmails: getAutomaticAdminOrderNotifyEmails(),
   });
 });
 

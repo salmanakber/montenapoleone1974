@@ -36,21 +36,39 @@ export const EmailsResendPanel: React.FC<{
   const [feedback, setFeedback] = useState<string | null>(null);
   const [previewEmail, setPreviewEmail] = useState<EmailLogRecord | null>(null);
   const [alertEmails, setAlertEmails] = useState<string[]>([]);
-  const [automaticAlertEmails, setAutomaticAlertEmails] = useState<string[]>([]);
   const [alertEmailDraft, setAlertEmailDraft] = useState('');
   const [alertEmailBusy, setAlertEmailBusy] = useState(false);
   const [alertEmailFeedback, setAlertEmailFeedback] = useState<string | null>(null);
+  const [emailPage, setEmailPage] = useState(1);
+  const [emailPageSize, setEmailPageSize] = useState<10 | 20 | 50>(20);
+  const [emailTotal, setEmailTotal] = useState(0);
+  const [emailTotalPages, setEmailTotalPages] = useState(1);
+  const [selectedEmailIds, setSelectedEmailIds] = useState<number[]>([]);
+  const [emailDeleteBusy, setEmailDeleteBusy] = useState(false);
 
   const loadEmails = useCallback(async () => {
-    const res = await fetch('/api/admin/emails', {
+    const params = new URLSearchParams({
+      page: String(emailPage),
+      pageSize: String(emailPageSize),
+    });
+    const res = await fetch(`/api/admin/emails?${params.toString()}`, {
       headers: { Authorization: `Bearer ${authToken}` },
     });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.emails)) setEmails(data.emails);
       if (data.resend) setResendInfo(data.resend);
+      const nextTotal = Number(data.total);
+      const nextTotalPages = Number(data.totalPages);
+      const nextPage = Number(data.page);
+      if (Number.isFinite(nextTotal)) setEmailTotal(nextTotal);
+      if (Number.isFinite(nextTotalPages) && nextTotalPages > 0) setEmailTotalPages(nextTotalPages);
+      if (Number.isFinite(nextPage) && nextPage > 0 && nextPage !== emailPage) setEmailPage(nextPage);
+      setSelectedEmailIds((prev) =>
+        prev.filter((id) => Array.isArray(data.emails) && data.emails.some((em: EmailLogRecord) => em.id === id))
+      );
     }
-  }, [authToken]);
+  }, [authToken, emailPage, emailPageSize]);
 
   const loadAlertEmails = useCallback(async () => {
     const res = await fetch('/api/admin/emails/order-alerts', {
@@ -59,7 +77,6 @@ export const EmailsResendPanel: React.FC<{
     if (!res.ok) return;
     const data = await res.json();
     if (Array.isArray(data.emails)) setAlertEmails(data.emails);
-    if (Array.isArray(data.automaticEmails)) setAutomaticAlertEmails(data.automaticEmails);
   }, [authToken]);
 
   useEffect(() => {
@@ -85,8 +102,7 @@ export const EmailsResendPanel: React.FC<{
         return false;
       }
       if (Array.isArray(data.emails)) setAlertEmails(data.emails);
-      if (Array.isArray(data.automaticEmails)) setAutomaticAlertEmails(data.automaticEmails);
-      setAlertEmailFeedback('New-order alert list saved.');
+      setAlertEmailFeedback('Alert email list saved.');
       return true;
     } catch {
       setAlertEmailFeedback('Network error saving the new-order email list.');
@@ -100,8 +116,8 @@ export const EmailsResendPanel: React.FC<{
     e.preventDefault();
     const email = alertEmailDraft.trim().toLowerCase();
     if (!email) return;
-    if (alertEmails.includes(email) || automaticAlertEmails.includes(email)) {
-      setAlertEmailFeedback(`${email} already receives new-order alerts.`);
+    if (alertEmails.includes(email)) {
+      setAlertEmailFeedback(`${email} is already on the alert list.`);
       return;
     }
     const saved = await saveAlertEmails([...alertEmails, email]);
@@ -130,12 +146,55 @@ export const EmailsResendPanel: React.FC<{
         setFeedback(
           `Dispatched ${testType.replace('_', ' ')} (${testRegion.toUpperCase()}) -> Status: ${data.emailLog.status}`
         );
-        await loadEmails();
+        setEmailPage(1);
+        if (emailPage === 1) await loadEmails();
       } else {
         setFeedback(data.error || 'Could not dispatch test email.');
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const deleteEmailLogs = async (ids: number[]) => {
+    if (ids.length === 0 || emailDeleteBusy) return;
+    const label = ids.length === 1 ? 'this sent email log' : `${ids.length} selected sent email logs`;
+    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return;
+    setEmailDeleteBusy(true);
+    setFeedback(null);
+    try {
+      const res =
+        ids.length === 1
+          ? await fetch(`/api/admin/emails/${ids[0]}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${authToken}` },
+            })
+          : await fetch('/api/admin/emails/bulk-delete', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${authToken}`,
+              },
+              body: JSON.stringify({ ids }),
+            });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback(data.error || 'Could not delete the email log.');
+        return;
+      }
+      if (previewEmail && ids.includes(previewEmail.id)) setPreviewEmail(null);
+      setSelectedEmailIds((prev) => prev.filter((id) => !ids.includes(id)));
+      const remainingOnPage = emails.filter((em) => !ids.includes(em.id)).length;
+      if (remainingOnPage === 0 && emailPage > 1) {
+        setEmailPage((page) => Math.max(1, page - 1));
+      } else {
+        await loadEmails();
+      }
+      setFeedback(ids.length === 1 ? 'Sent email log deleted.' : `${data.deleted || ids.length} sent email logs deleted.`);
+    } catch {
+      setFeedback('Network error deleting the email log.');
+    } finally {
+      setEmailDeleteBusy(false);
     }
   };
 
@@ -148,7 +207,7 @@ export const EmailsResendPanel: React.FC<{
             <span>Resend Transactional Emails & Localized Templates (EN / NO / IT / VN)</span>
           </h1>
           <p className="text-neutral-500 mt-0.5">
-            Automatically dispatches regional order confirmations at checkout, DHL tracking notices upon dispatch, and new-order alerts to the people on the list below.
+            Automatically dispatches regional order confirmations at checkout, DHL tracking notices upon dispatch, and new-order alerts only to the emails on the list below.
           </p>
         </div>
         <span
@@ -165,31 +224,13 @@ export const EmailsResendPanel: React.FC<{
       <section className="border border-neutral-200 bg-white p-5 space-y-4">
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-[#142B4E]">
-            New order alert emails
+            Order alert emails
           </h2>
           <p className="text-neutral-500 mt-1">
-            Add every person who should get an email when a new order arrives, such as the admin and the order manager.
-            Owner and staff accounts with order permission already receive the alert.
+            Only the addresses on this list receive new-order alerts. Staff accounts are not added automatically.
+            Add the admin, order manager, or anyone else who should get those emails.
           </p>
         </div>
-
-        {automaticAlertEmails.length > 0 && (
-          <div>
-            <div className="text-[11px] uppercase tracking-wider text-neutral-500 mb-1.5">
-              Already notified from staff accounts
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {automaticAlertEmails.map((email) => (
-                <span
-                  key={email}
-                  className="px-2.5 py-1 border border-neutral-200 bg-[#F7F7F7] text-[11px] text-neutral-700"
-                >
-                  {email}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
 
         <form onSubmit={handleAddAlertEmail} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div className="md:col-span-8">
@@ -219,7 +260,7 @@ export const EmailsResendPanel: React.FC<{
 
         <div className="space-y-2">
           {alertEmails.length === 0 ? (
-            <p className="text-neutral-500">No extra alert emails yet. Add one or more addresses above.</p>
+            <p className="text-neutral-500">No alert emails yet. Add one or more addresses above.</p>
           ) : (
             alertEmails.map((email) => (
               <div
@@ -320,21 +361,72 @@ export const EmailsResendPanel: React.FC<{
       )}
 
       {/* Email Logs Table */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Emails per page"
+            value={emailPageSize}
+            onChange={(e) => {
+              setEmailPageSize(Number(e.target.value) as 10 | 20 | 50);
+              setEmailPage(1);
+            }}
+            className="px-2.5 py-1.5 border border-neutral-300 bg-white outline-none"
+          >
+            <option value={10}>10 / page</option>
+            <option value={20}>20 / page</option>
+            <option value={50}>50 / page</option>
+          </select>
+          <span className="text-[11px] font-mono-tabular text-neutral-500">
+            Showing {emails.length} of {emailTotal} sent email(s)
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={selectedEmailIds.length === 0 || emailDeleteBusy}
+          onClick={() => deleteEmailLogs(selectedEmailIds)}
+          className="px-3 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Delete selected ({selectedEmailIds.length})</span>
+        </button>
+      </div>
       <div className="border border-neutral-200 bg-white overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="bg-[#F7F7F7] border-b border-neutral-200 text-neutral-600 uppercase text-[11px]">
             <tr>
+              <th className="p-3 w-10">
+                <input
+                  type="checkbox"
+                  aria-label="Select all emails on this page"
+                  checked={emails.length > 0 && emails.every((em) => selectedEmailIds.includes(em.id))}
+                  onChange={(e) =>
+                    setSelectedEmailIds(e.target.checked ? emails.map((em) => em.id) : [])
+                  }
+                />
+              </th>
               <th className="p-3">Order #</th>
               <th className="p-3">Template</th>
               <th className="p-3">Lang</th>
               <th className="p-3">Recipient & Subject</th>
               <th className="p-3">Delivery</th>
-              <th className="p-3 text-right">Preview</th>
+              <th className="p-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {emails.map((em) => (
               <tr key={em.id} className="hover:bg-neutral-50">
+                <td className="p-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select email log ${em.id}`}
+                    checked={selectedEmailIds.includes(em.id)}
+                    onChange={(e) =>
+                      setSelectedEmailIds((prev) =>
+                        e.target.checked ? [...prev, em.id] : prev.filter((id) => id !== em.id)
+                      )
+                    }
+                  />
+                </td>
                 <td className="p-3 font-mono-tabular font-semibold">{em.order_number}</td>
                 <td className="p-3 uppercase text-[11px]">{em.template_type.replace('_', ' ')}</td>
                 <td className="p-3 uppercase font-mono-tabular">{em.region_code}</td>
@@ -356,20 +448,31 @@ export const EmailsResendPanel: React.FC<{
                   </span>
                 </td>
                 <td className="p-3 text-right">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewEmail(em)}
-                    className="px-2.5 py-1 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>View HTML</span>
-                  </button>
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewEmail(em)}
+                      className="px-2.5 py-1 border border-[#142B4E] text-[#142B4E] hover:bg-[#142B4E] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>View HTML</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={emailDeleteBusy}
+                      onClick={() => deleteEmailLogs([em.id])}
+                      className="px-2.5 py-1 border border-red-200 text-red-700 hover:bg-red-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
             {emails.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-neutral-400">
+                <td colSpan={7} className="p-8 text-center text-neutral-400">
                   No transactional emails logged yet. Send a test email above or place an order.
                 </td>
               </tr>
@@ -377,6 +480,31 @@ export const EmailsResendPanel: React.FC<{
           </tbody>
         </table>
       </div>
+      {emailTotalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="font-mono-tabular text-neutral-500">
+            Page {emailPage} of {emailTotalPages} ({emailTotal} total emails)
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={emailPage <= 1}
+              onClick={() => setEmailPage((page) => Math.max(1, page - 1))}
+              className="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={emailPage >= emailTotalPages}
+              onClick={() => setEmailPage((page) => Math.min(emailTotalPages, page + 1))}
+              className="px-3 py-1.5 border border-neutral-300 bg-white hover:bg-neutral-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Sandboxed HTML Email Preview Modal */}
       {previewEmail && (
