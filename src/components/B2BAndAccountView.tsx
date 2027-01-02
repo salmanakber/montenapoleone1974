@@ -482,7 +482,7 @@ export const B2BView: React.FC<B2BViewProps> = ({
           <div className="text-[11px] uppercase tracking-[0.18em] text-neutral-500">
             {region.name} · {copy.b2b.exclusiveNote}
           </div>
-          <h1 className="text-[11px] sm:text-xs font-medium uppercase tracking-[0.14em] text-[#1A1A1A] mt-0.5 leading-snug">
+          <h1 className="text-[16.5px] font-medium uppercase tracking-[0.14em] text-[#1A1A1A] mt-0.5 leading-snug">
             {copy.b2b.portalTitle}
           </h1>
         </div>
