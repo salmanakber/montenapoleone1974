@@ -10,7 +10,13 @@ import type {
   Supplier,
   Warehouse,
 } from '../types.ts';
-import { formatRegionalPrice, hasPermission } from '../utils/commerce.ts';
+import { compareAdminCatalogProducts, formatRegionalPrice, hasPermission } from '../utils/commerce.ts';
+
+function sortAdminProducts<T extends { sku?: string | null; title?: string | null; localizations?: { en?: { title?: string | null } | null } | null }>(
+  products: T[]
+): T[] {
+  return [...products].sort(compareAdminCatalogProducts);
+}
 
 const DEFAULT_FITS = ['Regular Fit', 'Slim Fit', 'Contemporary Fit'] as const;
 const ALL_COLLAR_SIZES = [
@@ -32,7 +38,8 @@ export const BulkProductEditorPanel: React.FC<{
   authUser: AuthUser;
   products: Product[];
   onDone: () => void;
-}> = ({ authToken, authUser, products, onDone }) => {
+}> = ({ authToken, authUser, products: unsortedProducts, onDone }) => {
+  const products = useMemo(() => sortAdminProducts(unsortedProducts), [unsortedProducts]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [regionCode, setRegionCode] = useState<'all' | RegionCode>('all');
   const [priceMode, setPriceMode] = useState<'none' | 'percent' | 'fixed_delta' | 'set_exact'>('none');
@@ -321,7 +328,8 @@ export const VariantMatrixPanel: React.FC<{
   categories?: CategoryRecord[];
   variants: ProductVariant[];
   onRefresh: () => void;
-}> = ({ authToken, authUser, products, categories = [], variants, onRefresh }) => {
+}> = ({ authToken, authUser, products: unsortedProducts, categories = [], variants, onRefresh }) => {
+  const products = useMemo(() => sortAdminProducts(unsortedProducts), [unsortedProducts]);
   const [targetScope, setTargetScope] = useState<'categories' | 'products'>('products');
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>([]);
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>(
@@ -988,7 +996,8 @@ export const StockManagementPanel: React.FC<{
   products: Product[];
   movements: StockMovement[];
   onRefresh: () => void;
-}> = ({ authToken, products, movements, onRefresh }) => {
+}> = ({ authToken, products: unsortedProducts, movements, onRefresh }) => {
+  const products = useMemo(() => sortAdminProducts(unsortedProducts), [unsortedProducts]);
   const [tab, setTab] = useState<StockPanelTab>('adjustments');
   const [productId, setProductId] = useState<number>(products[0]?.id || 1);
   const [regionCode, setRegionCode] = useState<RegionCode>('en');

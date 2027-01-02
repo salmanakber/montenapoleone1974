@@ -82,6 +82,7 @@ import {
   DEFAULT_STAFF_PERMISSIONS,
   DEFAULT_HOME_PAGE_SETTINGS,
   DEFAULT_TOP_BANNER_SETTINGS,
+  compareAdminCatalogProducts,
   formatAdminOrderPlacedAt,
   formatRegionalPrice,
   hasPermission,
@@ -470,7 +471,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       reqs.push(
         fetch('/api/admin/products', { headers })
           .then((r) => (r.ok ? r.json() : null))
-          .then((d) => d?.products && setProducts(d.products)),
+          .then((d) => d?.products && setProducts([...d.products].sort(compareAdminCatalogProducts))),
         fetch('/api/admin/variants', { headers })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => d?.variants && setVariants(d.variants))
@@ -3077,17 +3078,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     );
                   })
                   .slice()
-                  .sort((a, b) => {
-                    const aRank = skuSalesRank.get(String(a.sku || '').toUpperCase());
-                    const bRank = skuSalesRank.get(String(b.sku || '').toUpperCase());
-                    const aUnits = aRank?.units || 0;
-                    const bUnits = bRank?.units || 0;
-                    if (bUnits !== aUnits) return bUnits - aUnits;
-                    if (aRank && bRank) return aRank.rank - bRank.rank;
-                    if (aRank) return -1;
-                    if (bRank) return 1;
-                    return String(a.sku || '').localeCompare(String(b.sku || ''));
-                  });
+                  .sort(compareAdminCatalogProducts);
                 const totalProductPages = Math.max(
                   1,
                   Math.ceil(filteredProducts.length / productPageSize)

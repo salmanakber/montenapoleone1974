@@ -35,6 +35,11 @@ export const EmailsResendPanel: React.FC<{
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [previewEmail, setPreviewEmail] = useState<EmailLogRecord | null>(null);
+  const [alertEmails, setAlertEmails] = useState<string[]>([]);
+  const [automaticAlertEmails, setAutomaticAlertEmails] = useState<string[]>([]);
+  const [alertEmailDraft, setAlertEmailDraft] = useState('');
+  const [alertEmailBusy, setAlertEmailBusy] = useState(false);
+  const [alertEmailFeedback, setAlertEmailFeedback] = useState<string | null>(null);
 
   const loadEmails = useCallback(async () => {
     const res = await fetch('/api/admin/emails', {
@@ -47,9 +52,61 @@ export const EmailsResendPanel: React.FC<{
     }
   }, [authToken]);
 
+  const loadAlertEmails = useCallback(async () => {
+    const res = await fetch('/api/admin/emails/order-alerts', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.emails)) setAlertEmails(data.emails);
+    if (Array.isArray(data.automaticEmails)) setAutomaticAlertEmails(data.automaticEmails);
+  }, [authToken]);
+
   useEffect(() => {
     loadEmails();
-  }, [loadEmails]);
+    loadAlertEmails();
+  }, [loadEmails, loadAlertEmails]);
+
+  const saveAlertEmails = async (nextEmails: string[]) => {
+    setAlertEmailBusy(true);
+    setAlertEmailFeedback(null);
+    try {
+      const res = await fetch('/api/admin/emails/order-alerts', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ emails: nextEmails }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAlertEmailFeedback(data.error || 'Could not save the new-order email list.');
+        return false;
+      }
+      if (Array.isArray(data.emails)) setAlertEmails(data.emails);
+      if (Array.isArray(data.automaticEmails)) setAutomaticAlertEmails(data.automaticEmails);
+      setAlertEmailFeedback('New-order alert list saved.');
+      return true;
+    } catch {
+      setAlertEmailFeedback('Network error saving the new-order email list.');
+      return false;
+    } finally {
+      setAlertEmailBusy(false);
+    }
+  };
+
+  const handleAddAlertEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = alertEmailDraft.trim().toLowerCase();
+    if (!email) return;
+    if (alertEmails.includes(email) || automaticAlertEmails.includes(email)) {
+      setAlertEmailFeedback(`${email} already receives new-order alerts.`);
+      return;
+    }
+    const saved = await saveAlertEmails([...alertEmails, email]);
+    if (saved) setAlertEmailDraft('');
+  };
 
   const handleSendTest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +148,7 @@ export const EmailsResendPanel: React.FC<{
             <span>Resend Transactional Emails & Localized Templates (EN / NO / IT / VN)</span>
           </h1>
           <p className="text-neutral-500 mt-0.5">
-            Automatically dispatches regional order confirmations at checkout and DHL tracking notices upon dispatch.
+            Automatically dispatches regional order confirmations at checkout, DHL tracking notices upon dispatch, and new-order alerts to the people on the list below.
           </p>
         </div>
         <span
@@ -104,6 +161,91 @@ export const EmailsResendPanel: React.FC<{
           {resendInfo.configured ? 'Resend API Key Live' : 'Sandbox Preview Mode (Add RESEND_API_KEY in API Vault)'}
         </span>
       </div>
+
+      <section className="border border-neutral-200 bg-white p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-[#142B4E]">
+            New order alert emails
+          </h2>
+          <p className="text-neutral-500 mt-1">
+            Add every person who should get an email when a new order arrives, such as the admin and the order manager.
+            Owner and staff accounts with order permission already receive the alert.
+          </p>
+        </div>
+
+        {automaticAlertEmails.length > 0 && (
+          <div>
+            <div className="text-[11px] uppercase tracking-wider text-neutral-500 mb-1.5">
+              Already notified from staff accounts
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {automaticAlertEmails.map((email) => (
+                <span
+                  key={email}
+                  className="px-2.5 py-1 border border-neutral-200 bg-[#F7F7F7] text-[11px] text-neutral-700"
+                >
+                  {email}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleAddAlertEmail} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-8">
+            <label htmlFor="order-alert-email" className="block text-[11px] text-neutral-500 mb-1">
+              Add email address
+            </label>
+            <input
+              id="order-alert-email"
+              type="email"
+              required
+              value={alertEmailDraft}
+              onChange={(e) => setAlertEmailDraft(e.target.value)}
+              placeholder="ordermanager@example.com"
+              className="w-full px-3 py-2 border border-neutral-300"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <button
+              type="submit"
+              disabled={alertEmailBusy}
+              className="w-full py-2 px-3 bg-[#142B4E] hover:bg-[#0f213d] text-white uppercase tracking-wider font-medium cursor-pointer disabled:opacity-60"
+            >
+              {alertEmailBusy ? 'Saving...' : 'Add to alert list'}
+            </button>
+          </div>
+        </form>
+
+        <div className="space-y-2">
+          {alertEmails.length === 0 ? (
+            <p className="text-neutral-500">No extra alert emails yet. Add one or more addresses above.</p>
+          ) : (
+            alertEmails.map((email) => (
+              <div
+                key={email}
+                className="flex items-center justify-between gap-3 border border-neutral-200 px-3 py-2"
+              >
+                <span className="font-medium text-[#1A1A1A]">{email}</span>
+                <button
+                  type="button"
+                  disabled={alertEmailBusy}
+                  onClick={() => saveAlertEmails(alertEmails.filter((item) => item !== email))}
+                  className="text-[11px] uppercase tracking-wider text-red-700 hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  Remove
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {alertEmailFeedback && (
+          <div className="p-3 bg-[#F4F8F4] border border-[#4F8A47]/40 text-[#2E5D28] font-medium">
+            {alertEmailFeedback}
+          </div>
+        )}
+      </section>
 
       {/* Send Localized Test Email */}
       <form

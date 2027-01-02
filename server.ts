@@ -43,6 +43,9 @@ import {
   createDhlWaybillNumber,
   dispatchAbandonedCartEmail,
   dispatchAdminNewOrderEmail,
+  getAutomaticAdminOrderNotifyEmails,
+  getConfiguredAdminOrderNotifyEmails,
+  saveConfiguredAdminOrderNotifyEmails,
   dispatchLocalizedOrderEmail,
   exchangeGoogleOAuthCode,
   exchangeWixOAuthCode,
@@ -8876,6 +8879,47 @@ app.get('/api/admin/emails', requireStaffOrOwner, (req: AuthedRequest, res) => {
   res.json({
     emails,
     resend: getGatewayConfigurationStatus().resend,
+  });
+});
+
+app.get('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
+    res.status(403).json({ error: 'Insufficient permissions to manage new-order alert emails.' });
+    return;
+  }
+  res.json({
+    emails: getConfiguredAdminOrderNotifyEmails(),
+    automaticEmails: getAutomaticAdminOrderNotifyEmails(),
+  });
+});
+
+app.put('/api/admin/emails/order-alerts', requireStaffOrOwner, (req: AuthedRequest, res) => {
+  const user = req.authUser!;
+  if (!hasPermission(user, 'manage_orders') && !hasPermission(user, 'manage_settings')) {
+    res.status(403).json({ error: 'Insufficient permissions to manage new-order alert emails.' });
+    return;
+  }
+  if (!Array.isArray(req.body?.emails)) {
+    res.status(400).json({ error: 'Send the alert list as an emails array.' });
+    return;
+  }
+  const rawEmails = req.body.emails.map((value: unknown) => String(value || '').trim()).filter(Boolean);
+  if (rawEmails.length > 25) {
+    res.status(400).json({ error: 'You can add up to 25 extra new-order alert emails.' });
+    return;
+  }
+  const invalid = rawEmails.find((value: string) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+  if (invalid) {
+    res.status(400).json({ error: `Invalid email address: ${invalid}` });
+    return;
+  }
+  const emails = saveConfiguredAdminOrderNotifyEmails(rawEmails);
+  logAudit(user, 'ORDER_ALERT_EMAILS_UPDATED', 'admin_order_notify_emails', emails.join(', ') || 'none');
+  res.json({
+    ok: true,
+    emails,
+    automaticEmails: getAutomaticAdminOrderNotifyEmails(),
   });
 });
 

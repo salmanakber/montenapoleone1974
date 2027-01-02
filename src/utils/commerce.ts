@@ -357,6 +357,62 @@ export function resolveListingStockQty(
   return Math.max(...stocks);
 }
 
+const ADMIN_CATALOG_PREFIX_RANK: Record<string, number> = {
+  F: 1,
+  L: 2,
+  OX: 3,
+  B: 4,
+  S: 5,
+};
+
+export type AdminCatalogProductLike = {
+  sku?: string | null;
+  title?: string | null;
+  localizations?: { en?: { title?: string | null } | null } | null;
+};
+
+function adminCatalogProductName(product: AdminCatalogProductLike): string {
+  return String(product.localizations?.en?.title || product.title || product.sku || '').trim();
+}
+
+function extractCatalogCodeFromText(raw: string): { prefix: string; number: number } | null {
+  const value = String(raw || '');
+  const matches = [...value.matchAll(/(?:^|[^A-Za-z0-9])#?\s*([A-Za-z]{1,6})\s*(\d{1,4})(?![A-Za-z0-9])/g)];
+  const last = matches[matches.length - 1];
+  if (!last) return null;
+  return { prefix: last[1].toUpperCase(), number: Number(last[2]) };
+}
+
+/** Catalog code from the shirt name, e.g. `#L01`, `#B2`, `F1`. SKU is only a fallback. */
+export function extractAdminCatalogCode(product: AdminCatalogProductLike): {
+  prefix: string;
+  number: number;
+} | null {
+  const fromName = extractCatalogCodeFromText(adminCatalogProductName(product));
+  if (fromName) return fromName;
+  const sku = String(product.sku || '').trim();
+  const skuMatch = sku.match(/^(?:MN-|#)?([A-Za-z]{1,6})-?(\d{1,4})$/i);
+  if (!skuMatch) return null;
+  return { prefix: skuMatch[1].toUpperCase(), number: Number(skuMatch[2]) };
+}
+
+/** Admin catalog order: F1, F2 … then L01, L02 … then B1, B2, using the product name. */
+export function compareAdminCatalogProducts(a: AdminCatalogProductLike, b: AdminCatalogProductLike): number {
+  const aCode = extractAdminCatalogCode(a);
+  const bCode = extractAdminCatalogCode(b);
+  const aRank = aCode ? ADMIN_CATALOG_PREFIX_RANK[aCode.prefix] ?? 20 : 90;
+  const bRank = bCode ? ADMIN_CATALOG_PREFIX_RANK[bCode.prefix] ?? 20 : 90;
+  if (aRank !== bRank) return aRank - bRank;
+  if (aCode && bCode) {
+    if (aCode.prefix !== bCode.prefix) return aCode.prefix.localeCompare(bCode.prefix);
+    if (aCode.number !== bCode.number) return aCode.number - bCode.number;
+  }
+  return adminCatalogProductName(a).localeCompare(adminCatalogProductName(b), undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  });
+}
+
 /** Admin order timestamps are stored as UTC `YYYY-MM-DD HH:MM:SS`. */
 export function formatAdminOrderPlacedAt(raw: string | null | undefined): string {
   const value = String(raw || '').trim();

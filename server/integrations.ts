@@ -883,15 +883,58 @@ export async function dispatchLocalizedOrderEmail(params: {
   return { status, providerId, subject, errorMessage };
 }
 
-function getAdminOrderNotifyEmails(): string[] {
+const ADMIN_ORDER_NOTIFY_EMAILS_KEY = 'admin_order_notify_emails';
+const ADMIN_ORDER_NOTIFY_EMAIL_LIMIT = 25;
+
+function normalizeNotifyEmail(raw: unknown): string | null {
+  const email = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (!email || email.length > 180) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+export function normalizeAdminOrderNotifyEmails(raw: unknown): string[] {
+  const values = Array.isArray(raw) ? raw : [];
+  const emails: string[] = [];
+  for (const value of values) {
+    const email = normalizeNotifyEmail(value);
+    if (!email || emails.includes(email)) continue;
+    emails.push(email);
+    if (emails.length >= ADMIN_ORDER_NOTIFY_EMAIL_LIMIT) break;
+  }
+  return emails;
+}
+
+export function getConfiguredAdminOrderNotifyEmails(): string[] {
+  const row = db.prepare('SELECT value_json FROM site_settings WHERE key = ?').get(ADMIN_ORDER_NOTIFY_EMAILS_KEY) as
+    | { value_json: string }
+    | undefined;
+  if (!row) return [];
+  try {
+    return normalizeAdminOrderNotifyEmails(JSON.parse(row.value_json));
+  } catch {
+    return [];
+  }
+}
+
+export function saveConfiguredAdminOrderNotifyEmails(raw: unknown): string[] {
+  const emails = normalizeAdminOrderNotifyEmails(raw);
+  db.prepare(
+    `INSERT INTO site_settings (key, value_json, updated_at) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`
+  ).run(ADMIN_ORDER_NOTIFY_EMAILS_KEY, JSON.stringify(emails));
+  return emails;
+}
+
+export function getAutomaticAdminOrderNotifyEmails(): string[] {
   const rows = db
     .prepare(`SELECT email, role, permissions_json FROM users WHERE role IN ('owner', 'staff') AND active = 1`)
     .all() as Array<{ email: string; role: string; permissions_json: string }>;
   const emails = new Set<string>();
   for (const row of rows) {
-    const email = String(row.email || '')
-      .trim()
-      .toLowerCase();
+    const email = normalizeNotifyEmail(row.email);
     if (!email) continue;
     if (row.role === 'owner') {
       emails.add(email);
@@ -904,6 +947,12 @@ function getAdminOrderNotifyEmails(): string[] {
       // skip staff with unreadable permissions
     }
   }
+  return Array.from(emails);
+}
+
+function getAdminOrderNotifyEmails(): string[] {
+  const emails = new Set<string>(getAutomaticAdminOrderNotifyEmails());
+  for (const email of getConfiguredAdminOrderNotifyEmails()) emails.add(email);
   return Array.from(emails);
 }
 

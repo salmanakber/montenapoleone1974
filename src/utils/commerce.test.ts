@@ -10,6 +10,8 @@ import {
   resolveListingStockQty,
   resolveVariantPriceAndStock,
   resolveWooCategorySegment,
+  compareAdminCatalogProducts,
+  extractAdminCatalogCode,
 } from './commerce.ts';
 import { resolveB2BSizeOptions } from './sizeGuide.ts';
 import type { Product } from '../types.ts';
@@ -195,6 +197,52 @@ test('Vietnamese category names use Áo Polo and Áo vai co giãn', () => {
       'vn'
     ),
     'Áo vai co giãn'
+  );
+});
+
+test('admin catalog codes come from the product name and sort F, L, then B numerically', () => {
+  assert.deepEqual(extractAdminCatalogCode({ sku: 'WC-25355', title: 'Men’s White Pinstripe Business Shirt #B25' }), {
+    prefix: 'B',
+    number: 25,
+  });
+  assert.deepEqual(extractAdminCatalogCode({ sku: '#4', title: 'Men’s Orange Linen Shirt #L27' }), {
+    prefix: 'L',
+    number: 27,
+  });
+  assert.deepEqual(extractAdminCatalogCode({ sku: 'F73', title: 'White Brown Blue Check Flannel Shirt F73' }), {
+    prefix: 'F',
+    number: 73,
+  });
+  assert.deepEqual(extractAdminCatalogCode({ sku: 'MN-L01', title: 'Linen Shirt #L01' }), {
+    prefix: 'L',
+    number: 1,
+  });
+
+  const ordered = [
+    { sku: 'WC-1', title: 'Business Shirt #B10' },
+    { sku: 'WC-2', title: 'Linen Shirt #L02' },
+    { sku: 'F2', title: 'Flannel Shirt #F2' },
+    { sku: 'WC-3', title: 'Business Shirt #B2' },
+    { sku: 'WC-4', title: 'Linen Shirt #L01' },
+    { sku: 'F10', title: 'Flannel Shirt #F10' },
+    { sku: 'F1', title: 'Flannel Shirt #F1' },
+    { sku: 'WC-5', title: 'Business Shirt #B1' },
+    { sku: 'WC-6', title: 'BLÅGRÅ PIQUESKJORTE' },
+  ].sort(compareAdminCatalogProducts);
+
+  assert.deepEqual(
+    ordered.map((row) => row.title),
+    [
+      'Flannel Shirt #F1',
+      'Flannel Shirt #F2',
+      'Flannel Shirt #F10',
+      'Linen Shirt #L01',
+      'Linen Shirt #L02',
+      'Business Shirt #B1',
+      'Business Shirt #B2',
+      'Business Shirt #B10',
+      'BLÅGRÅ PIQUESKJORTE',
+    ]
   );
 });
 
