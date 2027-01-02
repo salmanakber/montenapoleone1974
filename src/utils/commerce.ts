@@ -663,16 +663,87 @@ export type PaymentGatewayFlags = {
   vipps?: boolean;
 };
 
+const PAYPAL_CHECKOUT_CURRENCIES = new Set([
+  'AUD',
+  'BRL',
+  'CAD',
+  'CZK',
+  'DKK',
+  'EUR',
+  'HKD',
+  'HUF',
+  'ILS',
+  'JPY',
+  'MXN',
+  'MYR',
+  'NOK',
+  'NZD',
+  'PHP',
+  'PLN',
+  'GBP',
+  'SGD',
+  'SEK',
+  'CHF',
+  'THB',
+  'TWD',
+  'USD',
+]);
+
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'BIF',
+  'CLP',
+  'DJF',
+  'GNF',
+  'HUF',
+  'JPY',
+  'KMF',
+  'KRW',
+  'MGA',
+  'PYG',
+  'RWF',
+  'TWD',
+  'UGX',
+  'VND',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+]);
+
+export function isPayPalCheckoutCurrency(currencyCode: string | undefined): boolean {
+  return PAYPAL_CHECKOUT_CURRENCIES.has(String(currencyCode || '').trim().toUpperCase());
+}
+
+export function isZeroDecimalCurrency(currencyCode: string | undefined): boolean {
+  return ZERO_DECIMAL_CURRENCIES.has(String(currencyCode || '').trim().toUpperCase());
+}
+
+/** Stripe minor units. Zero-decimal currencies such as VND must not be multiplied by 100. */
+export function toGatewayMinorUnits(amount: number, currencyCode: string): number {
+  const value = Number(amount) || 0;
+  return isZeroDecimalCurrency(currencyCode) ? Math.round(value) : Math.round(value * 100);
+}
+
+export function formatPayPalAmount(amount: number, currencyCode: string): string {
+  const value = Number(amount) || 0;
+  return isZeroDecimalCurrency(currencyCode) ? String(Math.round(value)) : value.toFixed(2);
+}
+
 /** Checkout methods: region-enabled ∩ vault-configured. Bank only with real bank details. */
 export function getAvailablePaymentMethods(
   region: Pick<
     RegionConfig,
-    'code' | 'enabled_payments' | 'bank_name' | 'bank_iban' | 'bank_account_display'
+    | 'code'
+    | 'currency_code'
+    | 'enabled_payments'
+    | 'bank_name'
+    | 'bank_iban'
+    | 'bank_account_display'
   >,
   gateways?: PaymentGatewayFlags
 ): PaymentMethod[] {
   const allowed = new Set<PaymentMethod>(region.enabled_payments);
-  if (region.code !== 'no') {
+  if (region.code !== 'no' || String(region.currency_code || '').toUpperCase() !== 'NOK') {
     allowed.delete('vipps');
   }
 
@@ -680,6 +751,10 @@ export function getAvailablePaymentMethods(
     if (!gateways.stripe) allowed.delete('stripe');
     if (!gateways.paypal) allowed.delete('paypal');
     if (!gateways.vipps) allowed.delete('vipps');
+  }
+
+  if (allowed.has('paypal') && !isPayPalCheckoutCurrency(region.currency_code)) {
+    allowed.delete('paypal');
   }
 
   if (allowed.has('bank_transfer')) {

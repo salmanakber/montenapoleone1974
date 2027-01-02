@@ -511,7 +511,7 @@ function checkoutCartFingerprint(
 }
 
 function hydrateRegion(row: Record<string, unknown>): RegionConfig {
-  let enabledPayments: PaymentMethod[] = ['stripe', 'paypal', 'bank_transfer'];
+  let enabledPayments: PaymentMethod[] = [];
   try {
     enabledPayments = JSON.parse(String(row.enabled_payments)) as PaymentMethod[];
   } catch {

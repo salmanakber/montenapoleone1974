@@ -18,10 +18,12 @@ import {
   formatRegionalPrice,
   getAvailablePaymentMethods,
   isLinePreorder,
+  type PaymentGatewayFlags,
 } from '../utils/commerce.ts';
 
 interface CheckoutViewProps {
   region: RegionConfig;
+  paymentGateways?: PaymentGatewayFlags;
   copy: RegionCopy;
   items: CartItem[];
   /** When true, this checkout is the B2B group-order lane (is_b2b order portal). */
@@ -39,6 +41,7 @@ interface CheckoutViewProps {
 
 export const CheckoutView: React.FC<CheckoutViewProps> = ({
   region,
+  paymentGateways,
   copy,
   items,
   forceB2B = false,
@@ -52,8 +55,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onRefreshStorefront,
   onOrderCompleted,
 }) => {
-  // Region.enabled_payments is already filtered to vault-configured gateways on bootstrap.
-  const availableMethods = getAvailablePaymentMethods(region);
+  // Bootstrap already filters region.enabled_payments; gateways keep checkout aligned if that list is stale.
+  const availableMethods = getAvailablePaymentMethods(region, paymentGateways);
 
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState(authEmail || '');

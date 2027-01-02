@@ -9,7 +9,13 @@ import type {
   RegionCode,
   RegionConfig,
 } from '../src/types.ts';
-import { calculateDhlShippingCost, generateBankReference } from '../src/utils/commerce.ts';
+import {
+  calculateDhlShippingCost,
+  formatPayPalAmount,
+  generateBankReference,
+  isPayPalCheckoutCurrency,
+  toGatewayMinorUnits,
+} from '../src/utils/commerce.ts';
 import {
   buildAbandonedCartEmailTemplate,
   buildAdminNewOrderEmail,
@@ -206,7 +212,8 @@ export function getGatewayConfigurationStatus(): GatewayConfigurationStatus {
       configured:
         getResolvedSecret('VIPPS_CLIENT_ID').length > 0 &&
         getResolvedSecret('VIPPS_CLIENT_SECRET').length > 0 &&
-        getResolvedSecret('VIPPS_SUBSCRIPTION_KEY').length > 0,
+        getResolvedSecret('VIPPS_SUBSCRIPTION_KEY').length > 0 &&
+        getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER').length > 0,
       label: isPaymentSandboxMode('vipps')
         ? 'Vipps MobilePay (sandbox)'
         : 'Vipps MobilePay (Norway)',
@@ -308,7 +315,10 @@ async function getVippsAccessToken(): Promise<string> {
   const cid = getResolvedSecret('VIPPS_CLIENT_ID');
   const csec = getResolvedSecret('VIPPS_CLIENT_SECRET');
   const subKey = getResolvedSecret('VIPPS_SUBSCRIPTION_KEY');
-  const msn = getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000';
+  const msn = getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER');
+  if (!msn) {
+    throw new Error('Vipps MSN is missing. Add VIPPS_MERCHANT_SERIAL_NUMBER in Admin API Vault.');
+  }
   const r = await fetch(`${getVippsApiBaseUrl()}/accesstoken/get`, {
     method: 'POST',
     headers: {
@@ -395,7 +405,7 @@ export async function initializePaymentSession(params: {
     const reference = sanitizePaymentReference(orderNumber);
     const phone = normalizeVippsPhone(params.customerPhone || '');
     const body: Record<string, unknown> = {
-      amount: { currency: region.currency_code, value: toMinorUnits(total) },
+      amount: { currency: region.currency_code, value: toGatewayMinorUnits(total, region.currency_code) },
       paymentMethod: { type: 'WALLET' },
       reference,
       userFlow: 'WEB_REDIRECT',
@@ -410,7 +420,7 @@ export async function initializePaymentSession(params: {
       headers: {
         Authorization: `Bearer ${token}`,
         'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
-        'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+        'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER'),
         'Idempotency-Key': `${reference}-${Date.now()}`,
         'Content-Type': 'application/json',
         'Vipps-System-Name': 'montenapoleone1974',
@@ -449,6 +459,9 @@ export async function initializePaymentSession(params: {
     if (!status.paypal.configured) {
       throw new Error('PayPal is not configured. Add PAYPAL_CLIENT_ID / SECRET in Admin API Vault.');
     }
+    if (!isPayPalCheckoutCurrency(region.currency_code)) {
+      throw new Error(`PayPal does not support checkout in ${region.currency_code}.`);
+    }
     const sandbox = isPaymentSandboxMode('paypal');
     const token = await getPayPalAccessToken();
     const r = await fetch(`${getPayPalApiBaseUrl()}/v2/checkout/orders`, {
@@ -466,7 +479,7 @@ export async function initializePaymentSession(params: {
             description: `Monte Napoleone ${orderNumber}`,
             amount: {
               currency_code: region.currency_code,
-              value: total.toFixed(2),
+              value: formatPayPalAmount(total, region.currency_code),
             },
           },
         ],
@@ -516,7 +529,10 @@ export async function initializePaymentSession(params: {
   if (params.customerEmail) paramsBody.set('customer_email', params.customerEmail);
   paramsBody.set('line_items[0][quantity]', '1');
   paramsBody.set('line_items[0][price_data][currency]', region.currency_code.toLowerCase());
-  paramsBody.set('line_items[0][price_data][unit_amount]', String(toMinorUnits(total)));
+  paramsBody.set(
+    'line_items[0][price_data][unit_amount]',
+    String(toGatewayMinorUnits(total, region.currency_code))
+  );
   paramsBody.set(
     'line_items[0][price_data][product_data][name]',
     `Monte Napoleone order ${orderNumber}`
@@ -586,7 +602,7 @@ export async function finalizeProviderPayment(params: {
         headers: {
           Authorization: `Bearer ${token}`,
           'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
-          'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+          'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER'),
         },
       }
     );
@@ -610,7 +626,7 @@ export async function finalizeProviderPayment(params: {
             headers: {
               Authorization: `Bearer ${token}`,
               'Ocp-Apim-Subscription-Key': getResolvedSecret('VIPPS_SUBSCRIPTION_KEY'),
-              'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+              'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER'),
               'Idempotency-Key': `cap-${reference}`,
               'Content-Type': 'application/json',
             },
@@ -1369,12 +1385,14 @@ export async function verifyProviderOnboarding(
     const cid = getResolvedSecret('VIPPS_CLIENT_ID');
     const csec = getResolvedSecret('VIPPS_CLIENT_SECRET');
     const subKey = getResolvedSecret('VIPPS_SUBSCRIPTION_KEY');
-    if (!cid || !csec || !subKey) {
+    const msn = getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER');
+    if (!cid || !csec || !subKey || !msn) {
       return {
         provider,
         ok: false,
         mode: 'not_configured',
-        message: 'Add VIPPS_CLIENT_ID, VIPPS_CLIENT_SECRET, and VIPPS_SUBSCRIPTION_KEY for Vipps token handshake.',
+        message:
+          'Add VIPPS_CLIENT_ID, VIPPS_CLIENT_SECRET, VIPPS_SUBSCRIPTION_KEY, and VIPPS_MERCHANT_SERIAL_NUMBER for Vipps token handshake.',
       };
     }
     const sandbox = isPaymentSandboxMode('vipps');
@@ -1386,7 +1404,7 @@ export async function verifyProviderOnboarding(
           client_id: cid,
           client_secret: csec,
           'Ocp-Apim-Subscription-Key': subKey,
-          'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER') || '000000',
+          'Merchant-Serial-Number': getResolvedSecret('VIPPS_MERCHANT_SERIAL_NUMBER'),
         },
       });
       if (!r.ok) {

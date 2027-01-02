@@ -12,6 +12,9 @@ import {
   resolveWooCategorySegment,
   compareAdminCatalogProducts,
   extractAdminCatalogCode,
+  formatPayPalAmount,
+  getAvailablePaymentMethods,
+  toGatewayMinorUnits,
 } from './commerce.ts';
 import { resolveB2BSizeOptions } from './sizeGuide.ts';
 import type { Product } from '../types.ts';
@@ -273,4 +276,59 @@ test('B2B sizes follow the size guide and keep business collar runs', () => {
   ]);
   assert.ok(businessRegular.length > casual.length);
   assert.ok(slim.length > casual.length);
+});
+
+test('checkout payment methods hide unconfigured gateways, bank without details, and unsupported PayPal currencies', () => {
+  const norway = {
+    code: 'no' as const,
+    currency_code: 'NOK',
+    enabled_payments: ['vipps', 'stripe', 'paypal', 'bank_transfer'] as Array<
+      'vipps' | 'stripe' | 'paypal' | 'bank_transfer'
+    >,
+    bank_name: 'DNB Bank ASA Oslo',
+    bank_iban: 'NO9315068841920',
+    bank_account_display: '1506.88.41920',
+  };
+  assert.deepEqual(
+    getAvailablePaymentMethods(norway, { vipps: true, stripe: false, paypal: false }),
+    ['vipps', 'bank_transfer']
+  );
+  assert.deepEqual(
+    getAvailablePaymentMethods(
+      { ...norway, enabled_payments: ['vipps', 'stripe', 'paypal'] },
+      { vipps: true, stripe: false, paypal: false }
+    ),
+    ['vipps']
+  );
+
+  const international = {
+    code: 'en' as const,
+    currency_code: 'USD',
+    enabled_payments: ['vipps', 'stripe', 'paypal', 'bank_transfer'] as Array<
+      'vipps' | 'stripe' | 'paypal' | 'bank_transfer'
+    >,
+    bank_name: '',
+    bank_iban: '',
+    bank_account_display: '',
+  };
+  assert.deepEqual(
+    getAvailablePaymentMethods(international, { vipps: true, stripe: true, paypal: true }),
+    ['stripe', 'paypal']
+  );
+
+  const vietnam = {
+    code: 'vn' as const,
+    currency_code: 'VND',
+    enabled_payments: ['stripe', 'paypal'] as Array<'stripe' | 'paypal'>,
+    bank_name: '',
+    bank_iban: '',
+    bank_account_display: '',
+  };
+  assert.deepEqual(
+    getAvailablePaymentMethods(vietnam, { stripe: true, paypal: true }),
+    ['stripe']
+  );
+  assert.equal(toGatewayMinorUnits(182000, 'VND'), 182000);
+  assert.equal(toGatewayMinorUnits(182, 'USD'), 18200);
+  assert.equal(formatPayPalAmount(159, 'EUR'), '159.00');
 });

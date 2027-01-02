@@ -4922,6 +4922,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Name</label>
+                      <input
+                        value={reg.bank_name}
+                        onChange={(e) =>
+                          setRegions((prev) =>
+                            prev.map((r) => (r.code === reg.code ? { ...r, bank_name: e.target.value } : r))
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 border border-neutral-300"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-[11px] text-neutral-500 mb-1">Local Bank Account / IBAN</label>
                       <input
                         value={reg.bank_iban}
@@ -4933,13 +4945,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="w-full px-2.5 py-1.5 border border-neutral-300 font-mono-tabular"
                       />
                     </div>
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">Account Display</label>
+                      <input
+                        value={reg.bank_account_display}
+                        onChange={(e) =>
+                          setRegions((prev) =>
+                            prev.map((r) =>
+                              r.code === reg.code ? { ...r, bank_account_display: e.target.value } : r
+                            )
+                          )
+                        }
+                        className="w-full px-2.5 py-1.5 border border-neutral-300 font-mono-tabular"
+                      />
+                    </div>
 
                     <div>
                       <div className="text-[11px] text-neutral-500 mb-1.5">Enabled Payment Gateways</div>
                       <p className="text-[10px] text-neutral-500 mb-2">
                         Checkout only shows a method when it is enabled here AND configured in API Vault
-                        (Vipps / Stripe / PayPal). Bank transfer also needs bank name + IBAN/account filled
-                        above.
+                        (Vipps / Stripe / PayPal). Vipps appears on Norway / NOK checkout only. Bank
+                        transfer stays hidden until BANK TRANSFER is checked, bank details are filled,
+                        and this region is saved.
                       </p>
                       <div className="flex flex-wrap gap-3">
                         {(['vipps', 'stripe', 'paypal', 'bank_transfer'] as PaymentMethod[])

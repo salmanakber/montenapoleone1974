@@ -34,6 +34,7 @@ import {
   DEFAULT_TOP_BANNER_SETTINGS,
   resolveOrderedTailoringOptions,
   resolveVariantPriceAndStock,
+  type PaymentGatewayFlags,
 } from './utils/commerce.ts';
 import {
   buildSeoMetadata,
@@ -77,12 +78,12 @@ const DEFAULT_REGION: RegionConfig = {
   dhl_base_rate: 22,
   dhl_express_rate: 38,
   dhl_eta_days: '3–5 business days via DHL Express',
-  bank_name: 'DNB Bank ASA International',
-  bank_account_display: '1506.88.41920',
-  bank_iban: 'NO9315068841920',
-  bank_bic: 'DNBANOKKXXX',
+  bank_name: '',
+  bank_account_display: '',
+  bank_iban: '',
+  bank_bic: '',
   bank_reference_prefix: 'MNUS',
-  enabled_payments: ['stripe', 'paypal', 'bank_transfer'],
+  enabled_payments: [],
   warehouse_name: 'Treviso Global Hub',
 };
 
@@ -133,6 +134,11 @@ export default function App() {
     () => initialRoute.region || getSavedRegionFallback()
   );
   const [regions, setRegions] = useState<RegionConfig[]>([DEFAULT_REGION]);
+  const [paymentGateways, setPaymentGateways] = useState<PaymentGatewayFlags>({
+    stripe: false,
+    paypal: false,
+    vipps: false,
+  });
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemRecord[]>([]);
   const [heroSlides, setHeroSlides] = useState<HeroSlideRecord[]>([]);
@@ -305,6 +311,13 @@ export default function App() {
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.regions)) setRegions(data.regions);
+      if (data.paymentGateways && typeof data.paymentGateways === 'object') {
+        setPaymentGateways({
+          stripe: Boolean(data.paymentGateways.stripe),
+          paypal: Boolean(data.paymentGateways.paypal),
+          vipps: Boolean(data.paymentGateways.vipps),
+        });
+      }
       if (Array.isArray(data.categories)) setCategories(data.categories);
       if (Array.isArray(data.menuItems)) setMenuItems(data.menuItems);
       if (Array.isArray(data.heroSlides)) setHeroSlides(data.heroSlides);
@@ -1163,6 +1176,7 @@ export default function App() {
         ) : activeView === 'checkout' ? (
           <CheckoutView
             region={activeRegion}
+            paymentGateways={paymentGateways}
             copy={copy}
             items={checkoutItems}
             forceB2B={checkoutChannel === 'b2b'}

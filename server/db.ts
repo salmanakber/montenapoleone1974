@@ -700,28 +700,28 @@ function seedInitialData(): void {
       'en', 'International', 'English', 'USD', '$', 0,
       250, 22, 38, '3–5 business days via DHL Express',
       'DNB Bank ASA International', '1506.88.41920', 'NO9315068841920', 'DNBANOKKXXX', 'MNUS',
-      JSON.stringify(['stripe', 'paypal', 'bank_transfer']),
+      JSON.stringify(['stripe', 'paypal']),
       'Treviso Global Hub'
     );
     insertRegion.run(
       'no', 'Norway', 'Norsk', 'NOK', 'kr', 0.25,
       2500, 149, 279, '1–3 virkedager med DHL Express',
       'DNB Bank ASA Oslo', '1506.88.41920', 'NO9315068841920', 'DNBANOKKXXX', 'MN',
-      JSON.stringify(['vipps', 'stripe', 'paypal', 'bank_transfer']),
+      JSON.stringify(['vipps', 'stripe', 'paypal']),
       'Oslo Showroom (Maridalsveien 87)'
     );
     insertRegion.run(
       'it', 'Italy', 'Italiano', 'EUR', '€', 0.22,
       200, 14, 26, '1–2 giorni lavorativi con DHL Express',
       'Intesa Sanpaolo Treviso', 'IT60 X030 6912 0801 0000 0045 812', 'IT60X0306912080100000045812', 'BCITITMM', 'MNIT',
-      JSON.stringify(['stripe', 'paypal', 'bank_transfer']),
+      JSON.stringify(['stripe', 'paypal']),
       'Treviso Atelier Warehouse'
     );
     insertRegion.run(
       'vn', 'Việt Nam', 'Tiếng Việt', 'VND', '₫', 0.1,
       5000000, 180000, 390000, '2–4 ngày làm việc qua DHL Express',
       'Vietcombank Chi nhánh TP.HCM', '0071001289451 — MONTE NAPOLEONE VN', 'VN-VCB-0071001289451', 'BFTVVNVX', 'MNVN',
-      JSON.stringify(['stripe', 'paypal', 'bank_transfer']),
+      JSON.stringify(['stripe', 'paypal']),
       'Ho Chi Minh City Hub'
     );
   }
